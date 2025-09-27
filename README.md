@@ -6,25 +6,39 @@ Un sistema de backend modular de **Generación Aumentada por Recuperación (RAG)
 
 ```
 rag-system/
-├── src/                    # Main source code directory
-│   ├── __init__.py
-│   ├── api/               # API endpoints and interfaces
-│   ├── embedding/         # Text embedding functionality
-│   ├── generation/        # Text generation components
-│   ├── preprocessing/     # Document preprocessing pipeline
-│   ├── retrieval/         # Document retrieval components
-│   ├── utils/            # Utility functions and helpers
-│   └── vector_store/     # Vector database management
-├── data/                  # Data storage directory
-│   ├── documents/        # Raw documents storage
-│   └── embeddings/       # Processed embeddings storage
-├── config/               # Configuration files
-│   ├── config.yaml       # Main configuration
-│   └── .env.template     # Environment variables template
-├── tests/                # Test files
-├── docs/                 # Documentation
-├── scripts/              # Setup and utility scripts
-└── requirements.txt      # Python dependencies
+├── src/ # Directorio principal de la aplicación Lumi
+│ ├── api/ # Capa de API (FastAPI)
+│ │ ├── endpoints/ # Endpoints (rutas) de la API
+│ │ ├── schemas.py # Esquemas Pydantic para validación
+│ │ └── main.py # Punto de entrada de FastAPI
+│ │
+│ ├── core/ # Lógica de negocio (Casos de Uso) - CORAZÓN DE LA APLICACIÓN
+│ │ ├── use_cases/ # Casos de Uso del negocio
+│ │ ├── models/ # Modelos de Dominio (Entidades de negocio)
+│ │ ├── exceptions.py # Excepciones personalizadas
+│ │ └── config.py # Configuración centralizada
+│ │
+│ ├── infrastructure/ # Capa de Infraestructura (Implementaciones Concretas)
+│ │ ├── vector_store/ # Implementación del Vector Store (pgvector)
+│ │ ├── llm_provider/ # Implementación del LLM (Google Gemini)
+│ │ ├── embedding/ # Implementación del modelo de Embeddings
+│ │ ├── preprocessing/ # Implementación de pre-procesamiento (OCR, Text Splitter)
+│ │ └── file_storage/ # Implementación del Almacenamiento de Archivos (MinIO/Local)
+│ │
+│ ├── workers/ # Tareas asíncronas de Celery
+│ │ ├── init.py
+│ │ └── document_processing.py # Tarea para procesar PDFs
+│ │
+│ ├── container.py # Contenedor de Inyección de Dependencias
+│ └── celery_app.py # Configuración de la aplicación Celery
+│
+├── tests/ # Pruebas unitarias y de integración
+├── config/ # Archivos de configuración y variables de entorno
+├── docs/ # Documentación del proyecto
+├── scripts/ # Scripts de setup, despliegue, etc.
+├── docker-compose.yml
+├── Dockerfile # Dockerfile para la API y el Worker
+└── requirements.txt
 ```
 
 
