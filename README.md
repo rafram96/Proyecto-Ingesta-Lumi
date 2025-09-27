@@ -1,6 +1,6 @@
-# RAG System
+# Sistema de IA de Lumi (OCR + RAG + Chatbot)
 
-A modular Retrieval-Augmented Generation (RAG) system that combines document retrieval with large language models to provide accurate and contextual responses.
+Un sistema de backend modular de **Generación Aumentada por Recuperación (RAG)** diseñado para ser el cerebro de la plataforma "Lumi". Este sistema combina el preprocesamiento de documentos (incluyendo OCR), la recuperación semántica de información y la potencia de Modelos de Lenguaje Grandes (LLMs) como Google Gemini para proporcionar quizzes, retroalimentación y respuestas de chatbot precisas y contextualizadas.
 
 ## Project Structure
 
@@ -27,78 +27,72 @@ rag-system/
 └── requirements.txt      # Python dependencies
 ```
 
-## Features
 
-- **Document Preprocessing**: Clean and chunk documents for optimal retrieval
-- **Text Embeddings**: Generate semantic embeddings using transformer models
-- **Vector Storage**: Efficient storage and retrieval using vector databases
-- **Document Retrieval**: Smart document retrieval based on semantic similarity
-- **Text Generation**: Context-aware response generation using LLMs
-- **API Interface**: RESTful API for easy integration
 
-## Getting Started
 
-1. **Clone the repository**
-   ```bash
-   git clone https://github.com/Software-TutorAI-Comu/rag-system.git
-   cd rag-system
-   ```
+## Características Principales
 
-2. **Install dependencies**
-   ```bash
-   pip install -r requirements.txt
-   ```
+-   **Procesamiento de Documentos Asíncrono**: Limpia, estructura (por capítulos) y divide documentos PDF, utilizando **Tesseract OCR** para textos escaneados, todo en segundo plano con **Celery y Redis**.
+-   **Embeddings Semánticos**: Genera embeddings de alta calidad usando modelos de vanguardia (ej. de Google o Hugging Face).
+-   **Vector Store con `pgvector`**: Almacenamiento y recuperación eficiente de embeddings en una base de datos PostgreSQL.
+-   **Recuperación de Información (Retrieval)**: Búsqueda inteligente de fragmentos de texto (`chunks`) basada en similitud semántica, con capacidad de filtrado por metadatos (ej. por capítulo).
+-   **Generación de Contenido Contextual**: Integración con **Google Gemini** para generar quizzes, retroalimentación y respuestas de chatbot basadas en el contexto recuperado.
+-   **API RESTful**: Interfaz API robusta con FastAPI y Pydantic para una fácil integración con el frontend de Lumi.
 
-3. **Configure environment**
-   ```bash
-   cp config/.env.template .env
-   # Edit .env with your API keys and configuration
-   ```
+## Primeros Pasos
 
-4. **Run the system**
-   ```bash
-   # Add your documents to data/documents/
-   # Start the API server
-   python -m src.api.main
-   ```
+1.  **Clonar el repositorio**
+    ```bash
+    git clone https://github.com/Software-TutorAI-Comu/rag-system.git
+    cd rag-system
+    ```
 
-## Configuration
+2.  **Instalar dependencias**
+    ```bash
+    pip install -r requirements.txt
+    ```
 
-The system can be configured through:
-- `config/config.yaml`: Main configuration file
-- `.env`: Environment variables (API keys, secrets)
+3.  **Configurar el entorno**
+    *   Copia el archivo de plantilla de variables de entorno:
+        ```bash
+        cp config/.env.template .env
+        ```
+    *   Edita el archivo `.env` con tus claves de API (Google Gemini, etc.) y la configuración de la base de datos.
 
-## Modules
+4.  **Iniciar el sistema con Docker Compose**
+    *   Este comando levantará todos los servicios necesarios: la API de Lumi, el worker de Celery, PostgreSQL y Redis.
+    ```bash
+    docker-compose up --build -d
+    ```
 
-### Retrieval (`src/retrieval/`)
-Handles document indexing, similarity search, and query processing.
+## Configuración
 
-### Generation (`src/generation/`)
-Manages language model integration and response generation.
+El sistema se configura a través de:
+-   `config/config.yaml`: Archivo de configuración principal (parámetros de modelos, etc.).
+-   `.env`: Variables de entorno (claves de API, secretos, configuración de conexión a la base de datos).
 
-### Embedding (`src/embedding/`)
-Provides text embedding generation and similarity computation.
+## Módulos y Arquitectura
 
-### Vector Store (`src/vector_store/`)
-Manages vector database operations and similarity search.
+### `src/core/` (Lógica de Negocio)
+El corazón de la aplicación. Contiene los casos de uso (`use_cases`) que orquestan la lógica de negocio, como `IngestarDocumento` o `ResponderConsultaChat`. Es independiente de frameworks y herramientas externas.
 
-### Preprocessing (`src/preprocessing/`)
-Handles document cleaning, chunking, and format conversion.
+### `src/infrastructure/` (Infraestructura)
+Contiene las implementaciones concretas de las herramientas externas. Por ejemplo, `gemini_provider.py` sabe cómo hablar con la API de Google Gemini, y `pgvector_store.py` sabe cómo interactuar con PostgreSQL + pgvector.
 
-### API (`src/api/`)
-Provides REST API endpoints for system interaction.
+### `src/workers/` (Tareas Asíncronas)
+Maneja las tareas de larga duración que no deben bloquear la API, como el procesamiento de PDFs (OCR, chunking, embedding). Utiliza **Celery** como gestor de tareas.
 
-### Utils (`src/utils/`)
-Contains utility functions, configuration management, and logging.
+### `src/api/` (API)
+Proporciona los endpoints RESTful con **FastAPI** para la interacción con el sistema. Se encarga de la validación de datos de entrada/salida a través de esquemas Pydantic.
 
-## Contributing
+## Contribuciones
 
-1. Fork the repository
-2. Create a feature branch
-3. Make your changes
-4. Add tests
-5. Submit a pull request
+1.  Haz un "Fork" del repositorio.
+2.  Crea una rama para tu nueva característica (`git checkout -b feature/AmazingFeature`).
+3.  Realiza tus cambios.
+4.  Añade pruebas para tus cambios.
+5.  Envía un "Pull Request".
 
-## License
+## Licencia
 
-This project is open source and available under the MIT License.
+Este proyecto es de código abierto y está disponible bajo la Licencia MIT.
