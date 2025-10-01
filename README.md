@@ -53,8 +53,9 @@ rag-system/
 -   **Generación de Contenido Contextual**: Integración con **Google Gemini** para generar quizzes, retroalimentación y respuestas de chatbot basadas en el contexto recuperado.
 -   **API RESTful**: Interfaz API robusta con FastAPI y Pydantic para una fácil integración con el frontend de Lumi.
 
-## Primeros Pasos
 
+
+## Primeros Pasos
 1.  **Clonar el repositorio**
     ```bash
     git clone https://github.com/Software-TutorAI-Comu/rag-system.git
