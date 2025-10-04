@@ -1,0 +1,50 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    env_file:
+      - .env.local
+    ports:
+      - "8000:8000"
+    depends_on:
+      - minio
+      - ollama
+    volumes:
+      - .:/app
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    env_file:
+      - .env.local
+    depends_on:
+      - minio
+      - ollama
+    volumes:
+      - .:/app
+
+  minio:
+    image: minio/minio:latest
+    command: server /data
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY}
+    ports:
+      - "9000:9000"
+    volumes:
+      - minio-data:/data
+
+  # Ollama local (opcional; sólo si vas a usar nomic/ollama)
+  ollama:
+    image: ollama/ollama:latest
+    ports:
+      - "11434:11434"
+    # mounts/models y configuración según la doc de Ollama
+    volumes:
+      - ollama-data:/var/lib/ollama
+
+volumes:
+  minio-data:
+  ollama-data:
