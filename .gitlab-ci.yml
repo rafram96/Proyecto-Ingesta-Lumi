@@ -18,7 +18,7 @@ cache:
 
 .default-job:
   tags:
-    - runner-backend-group1
+    - rag-runner-group3
   before_script:
     - /bin/echo "=== Verificando entorno shell ==="
     - /bin/echo "Shell actual:"
@@ -97,7 +97,7 @@ package:
 docker-build:
   stage: docker
   tags:
-    - runner-backend-group1
+    - rag-runner-group3
   before_script:
     - /bin/echo "=== Verificando Docker CLI ==="
     - /usr/bin/docker --version
@@ -122,7 +122,7 @@ docker-build:
 deploy:
   stage: deploy
   tags:
-    - runner-backend-group1
+    - rag-runner-group3
   script:
     - /bin/echo "=== Verificando variables de entorno de GitLab ==="
     - /bin/echo "API_HOST:" "${API_HOST:-0.0.0.0}"
@@ -154,7 +154,7 @@ deploy:
 verify:
   stage: verify
   tags:
-    - runner-backend-group1
+    - rag-runner-group3
   script:
     - /bin/echo "=== Verificando estado de contenedores ==="
     - /bin/echo "Contenedores corriendo:"
