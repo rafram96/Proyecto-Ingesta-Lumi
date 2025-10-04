@@ -12,6 +12,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     tesseract-ocr \
     libpq-dev \
+    curl \
     && rm -rf /var/lib/apt/lists/*
 
   
@@ -24,7 +25,12 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
 
 # Exponer el puerto donde correrá FastAPI
-EXPOSE 8003
+EXPOSE 7001
 
-# Comando por defecto: uvicorn (FastAPI)
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8003", "--reload"]
+# Variables de entorno
+ENV PYTHONPATH=/app
+ENV API_PORT=7001
+ENV API_HOST=0.0.0.0
+
+# Comando por defecto: ejecutar FastAPI
+CMD ["python", "-m", "infrastructure.api.fastapi_app"]

@@ -21,6 +21,7 @@ pydantic>=1.10.12
 ## Database & ORM
 sqlalchemy>=1.4.0,<2.2
 psycopg2-binary>=2.9.7
+asyncpg>=0.28.0
 alembic>=1.10.0
 
 ## Caching / Task queue
