@@ -31,9 +31,8 @@ cache:
     - /bin/pwd
     - /bin/echo "=== Verificando Python y pip ==="
     - /usr/bin/which python3
-    - /usr/bin/which pip3
     - python3 --version
-    - pip3 --version
+    - python3 -m pip --version || /bin/echo "pip no disponible, se instalará"
 
 build:
   stage: build
@@ -42,13 +41,15 @@ build:
     - /bin/echo "=== Iniciando configuración del entorno Python ==="
     - /bin/echo "Verificando que estamos en el directorio correcto:"
     - /bin/ls -la
+    - /bin/echo "=== Instalando pip si no está disponible ==="
+    - python3 -m pip --version || (curl https://bootstrap.pypa.io/get-pip.py -o get-pip.py && python3 get-pip.py --user)
     - /bin/echo "=== Creando entorno virtual ==="
     - python3 -m venv venv
     - source venv/bin/activate
     - /bin/echo "=== Actualizando pip ==="
-    - pip install --upgrade pip
+    - python3 -m pip install --upgrade pip
     - /bin/echo "=== Instalando dependencias ==="
-    - pip install -r requirements.txt
+    - python3 -m pip install -r requirements.txt
   artifacts:
     paths:
       - venv/
@@ -61,7 +62,7 @@ test:
     - /bin/echo "=== Ejecutando tests ==="
     - source venv/bin/activate
     - /bin/echo "=== Ejecutando pytest ==="
-    - pytest tests/ --junitxml=test-results.xml --cov=src --cov-report=xml
+    - python3 -m pytest tests/ --junitxml=test-results.xml --cov=src --cov-report=xml
   artifacts:
     reports:
       junit: test-results.xml
