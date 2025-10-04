@@ -1,32 +1,32 @@
-# RAG System Configuration
+# RAG System
 
-# Model Settings
+# Model
 model:
   embedding_model: "sentence-transformers/all-MiniLM-L6-v2"
-  generation_model: "gpt-3.5-turbo"
+  generation_model: "llama3.2:latest"
   max_tokens: 1024
   temperature: 0.7
 
-# Vector Store Settings
+# Vector Store
 vector_store:
   type: "chroma"
   persist_directory: "./data/embeddings"
   collection_name: "documents"
   similarity_threshold: 0.7
 
-# Retrieval Settings
+# Retrieva
 retrieval:
   top_k: 5
   chunk_size: 1000
   chunk_overlap: 200
 
-# API Settings
+# API
 api:
   host: "0.0.0.0"
-  port: 8000
+  port: 8003
   debug: false
 
-# Logging Settings
+# Logging
 logging:
   level: "INFO"
   format: "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
