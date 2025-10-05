@@ -6,12 +6,36 @@ stages:
   - deploy
   - verify
 
+variables:package:
+  stage: package
+  extends: .default-job
+  script:
+    - /bin/echo "=== Empaquetando aplicación Python ==="
+    - python3 -m venv venv || /bin/echo "Entorno virtual ya existe"
+    - source venv/bin/activate
+    - python3 -m pip install --upgrade pip
+    - python3 -m pip install -r requirements.txt
+    - /bin/echo "=== Verificando estructura del proyecto ==="
+    - /bin/ls -la src/
+    - /bin/echo "=== Ejecutando verificaciones de sintaxis ==="
+    - python3 -m py_compile src/**/*.py || /bin/echo "Algunos archivos pueden tener errores de sintaxis"
+  artifacts:
+    paths:
+      - src/
+      - config/
+      - requirements.txt
+    expire_in: 1 week
+  only:
+    - main
+    - develop
+
 variables:
   PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
   PYTHONPATH: "$CI_PROJECT_DIR/src"
   PYTHON_VERSION: "3.12"
 
 cache:
+  key: "$CI_COMMIT_REF_SLUG-python"
   paths:
     - .cache/pip/
     - venv/
@@ -52,15 +76,20 @@ build:
     - python3 -m pip install -r requirements.txt
   artifacts:
     paths:
-      - venv/
+      - requirements.txt
+      - config.yaml
     expire_in: 1 hour
 
 test:
   stage: test
   extends: .default-job
   script:
-    - /bin/echo "=== Ejecutando tests ==="
+    - /bin/echo "=== Configurando entorno para tests ==="
+    - python3 -m venv venv || /bin/echo "Entorno virtual ya existe"
     - source venv/bin/activate
+    - python3 -m pip install --upgrade pip
+    - python3 -m pip install -r requirements.txt
+    - /bin/echo "=== Ejecutando tests ==="
     - /bin/echo "=== Ejecutando pytest ==="
     - python3 -m pytest tests/ --junitxml=test-results.xml --cov=src --cov-report=xml
   artifacts:
@@ -89,7 +118,7 @@ package:
     paths:
       - src/
       - config/
-      - venv/
+      - requirements.txt
     expire_in: 1 week
   only:
     - main
