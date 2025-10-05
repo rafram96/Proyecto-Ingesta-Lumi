@@ -46,6 +46,7 @@ async def startup_event():
 async def shutdown_event():
     global postgres_pool, redis_client
     
+    
     # Cerrar conexiones
     if postgres_pool:
         await postgres_pool.close()
