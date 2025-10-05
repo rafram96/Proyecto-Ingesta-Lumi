@@ -23,8 +23,6 @@ def test_imports():
 @pytest.mark.asyncio
 async def test_health_endpoint():
     """Test básico del endpoint de health (mock)"""
-    # Este es un test placeholder
-    # En el futuro se puede expandir para probar el endpoint real
     health_response = {
         "status": "healthy",
         "database": "connected", 
