@@ -40,7 +40,7 @@ async def startup_event():
             await redis_client.ping()
             print("Conectado a Redis")
         except Exception as e:
-            print(f"Error conectando a Redis: {e}")
+            print(f"Error conectando a Redis: {e} {REDIS_URL}" )
 
 @app.on_event("shutdown")
 async def shutdown_event():
