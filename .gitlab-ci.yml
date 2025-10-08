@@ -200,7 +200,7 @@ verify:
         /bin/echo "Intentando reiniciar el contenedor...";
         /usr/bin/docker start grupo3-rag-system;
         /bin/sleep 10;
-        if /usr/bin/docker ps | grep -q grupo3-rag-system; then
+        if /usr/bin/docker ps --format '{{.Names}}' | grep -wq '^grupo3-rag-system$'; then
           /bin/echo "Contenedor reiniciado exitosamente";
           /bin/sleep 20;
           /usr/bin/curl -f http://localhost:7001/health && exit 0 || exit 1;
