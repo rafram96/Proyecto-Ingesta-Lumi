@@ -113,26 +113,38 @@ docker-build:
   stage: docker
   tags:
     - rag-runner-group3
+
   before_script:
-    - /bin/echo "=== Verificando Docker CLI ==="
-    - /usr/bin/docker --version
-    - /usr/bin/docker info
+    - echo "=== Verificando Docker CLI ==="
+    - docker --version
+    - docker info
+    - echo "=== Login al registro de GitLab ==="
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+
   script:
-    - /bin/echo "=== Login al registro de GitLab ==="
-    - /bin/echo "$CI_REGISTRY_PASSWORD" | /usr/bin/docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
-    - /bin/echo "=== Limpiando imágenes antiguas localmente ==="
-    - /usr/bin/docker images | grep "$CI_REGISTRY_IMAGE" | awk '{print $3}' | xargs -r /usr/bin/docker rmi -f || /bin/echo "No hay imágenes antiguas que limpiar"
-    - /bin/echo "=== Construyendo nueva imagen ==="
-    - /usr/bin/docker build -t "$CI_REGISTRY_IMAGE:latest" .
-    - /bin/echo "=== Subiendo imagen al registro ==="
-    - /usr/bin/docker push "$CI_REGISTRY_IMAGE:latest"
-    - /bin/echo "=== Limpiando imágenes locales después del push ==="
-    - /usr/bin/docker image prune -f
+    - echo "=== Intentando usar caché de build anterior ==="
+    - docker pull "$CI_REGISTRY_IMAGE:cache" || echo "Sin caché previa disponible"
+
+    - echo "=== Construyendo nueva imagen con caché ==="
+    - docker build \
+        --cache-from="$CI_REGISTRY_IMAGE:cache" \
+        --tag "$CI_REGISTRY_IMAGE:latest" \
+        --tag "$CI_REGISTRY_IMAGE:cache" \
+        .
+
+    - echo "=== Subiendo imágenes al registro ==="
+    - docker push "$CI_REGISTRY_IMAGE:latest"
+    - docker push "$CI_REGISTRY_IMAGE:cache"
+
+    - echo "=== Limpiando imágenes locales ==="
+    - docker image prune -f
+
   needs:
     - package
   only:
     - main
     - develop
+
 
 deploy:
   stage: deploy
