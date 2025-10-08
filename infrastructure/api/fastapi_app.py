@@ -88,6 +88,14 @@ async def health_check():
         redis=redis_status
     )
 
+@app.get("/ping")
+async def ping():
+    return {"message": "pong"}
+
+@app.post("/echo")
+async def echo(message: str):
+    return {"message": message}
+
 if __name__ == "__main__":
     port = int(os.getenv("API_PORT", 7001))
     host = os.getenv("API_HOST", "0.0.0.0")
