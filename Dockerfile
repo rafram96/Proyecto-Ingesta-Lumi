@@ -14,7 +14,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     git \
     && rm -rf /var/lib/apt/lists/*
 
-RUN ls -R /usr/share/tesseract-ocr
+RUN echo "Buscando la ruta de tessdata..." && find / -name spa.traineddata 2>/dev/null || echo "Archivo spa.traineddata no encontrado"
 
 # Copia solo requirements.txt para aprovechar el cache de Docker
 COPY requirements.txt .
