@@ -87,6 +87,12 @@ deploy:
     - 'echo "=== Desplegando todos los servicios en la VPS ==="'
     - 'echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"'
 
+    - 'echo "=== Verificando qué proceso está usando el puerto 7001 ==="'
+    - 'apt-get update && apt-get install -y iproute2 || echo "iproute2 ya instalado"' # 'ss' es parte de iproute2
+    - 'ss -ltnp | grep 7001 || echo "Diagnóstico: Puerto 7001 parece estar libre."'
+    - 'echo "=== Listando todos los contenedores Docker activos ==="'
+    - 'docker ps -a'
+    
     # --- Despliegue de MinIO (Paso 1) ---
     - 'echo "Desplegando MinIO..."'
     - 'docker pull minio/minio:latest'
