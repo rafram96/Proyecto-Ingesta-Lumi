@@ -1,29 +1,68 @@
-FROM python:3.12-slim
+FROM python:3.12-slim-bookworm AS builder
 
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
 
 WORKDIR /app
 
+# Dependencias 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     tesseract-ocr \
+    tesseract-ocr-spa \
     libpq-dev \
-    curl \
+    git \
     && rm -rf /var/lib/apt/lists/*
 
-# Solo copia requirements.txt primero (esto es CLAVE para el cache)
+# Copia solo requirements.txt para aprovechar el cache de Docker
 COPY requirements.txt .
 
+# Crea un entorno virtual
+ENV VIRTUAL_ENV=/opt/venv
+RUN python3 -m venv $VIRTUAL_ENV
+ENV PATH="$VIRTUAL_ENV/bin:$PATH"
+
+# Instala las dependencias de Python
+RUN pip install --no-cache-dir --upgrade pip
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Ahora sí copia el resto del código
+# Copia el código fuente
 COPY . .
 
-EXPOSE 7001
+# STAGE 2: runner - Base común
+FROM python:3.12-slim-bookworm AS runner
 
+ENV PYTHONDONTWRITEBYTECODE=1
+ENV PYTHONUNBUFFERED=1
+
+WORKDIR /app
+
+# Copia el entorno virtual pre-construido
+COPY --from=builder /opt/venv /opt/venv
+ENV PATH="$VIRTUAL_ENV/bin:$PATH"
+
+# Copia los datos de lenguaje de Tesseract
+COPY --from=builder /usr/share/tesseract-ocr/4.00/tessdata /usr/share/tesseract-ocr/4.00/tessdata
+
+# Instala solo las librerías de runtime
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libpq5 \
+    tesseract-ocr \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copia el código de la aplicación
+COPY --from=builder /app .
 ENV PYTHONPATH=/app
-ENV API_PORT=7001
-ENV API_HOST=0.0.0.0
 
-CMD ["python", "-m", "infrastructure.api.fastapi_app"]
+# STAGE 3: api_runner - API FastAPI
+FROM runner AS api_runner
+
+EXPOSE 7001
+CMD ["uvicorn", "infrastructure.api.fastapi_app:app", "--host", "0.0.0.0", "--port", "7001"]
+
+
+# STAGE 4: worker_runner - Celery
+
+FROM runner AS worker_runner
+
+CMD ["celery", "-A", "infrastructure.celery.celery_app", "worker", "--loglevel=INFO"]
