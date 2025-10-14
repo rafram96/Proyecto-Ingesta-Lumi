@@ -8,8 +8,7 @@ transformers>=4.30.0
 sentence-transformers>=2.2.0
 langchain>=0.0.318
 langchain-community
-
-sqlalchemy-pgvector
+pgvector 
 
 # API & validation
 fastapi>=0.95.0
