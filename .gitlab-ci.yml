@@ -29,20 +29,20 @@ build-test:
   tags:
     - rag-runner-group3
   script:
-    - echo "=== Configurando entorno y ejecutando tests ==="
-    - if [ ! -d "venv" ]; then python3 -m venv venv; fi
+    - 'echo "=== Configurando entorno y ejecutando tests ==="'
+    - 'if [ ! -d "venv" ]; then python3 -m venv venv; fi'
     - source venv/bin/activate
     - python3 -m pip install --upgrade pip
-    # Instala dependencias solo si requirements.txt ha cambiado
-    - if ! diff -q requirements.txt venv/requirements.txt >/dev/null 2>&1; then
+    - |
+      if ! diff -q requirements.txt venv/requirements.txt >/dev/null 2>&1; then
         echo "requirements.txt ha cambiado. Reinstalando dependencias..."
         python3 -m pip install -r requirements.txt;
         cp requirements.txt venv/requirements.txt;
       else
         echo "Dependencias de Python ya están actualizadas."
       fi
-    - echo "Ejecutando tests..."
-    - python3 -m pytest tests/ --junitxml=test-results.xml || echo "Tests fallaron, pero se permite continuar."
+    - 'echo "Ejecutando tests..."'
+    - 'python3 -m pytest tests/ --junitxml=test-results.xml || echo "Tests fallaron, pero se permite continuar."'
   artifacts:
     reports:
       junit: test-results.xml
@@ -60,18 +60,16 @@ docker-build:
     - rag-runner-group3
   timeout: 2h
   before_script:
-    - echo "=== Login al registro de GitLab ==="
-    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+    - 'echo "=== Login al registro de GitLab ==="'
+    - 'echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"'
   script:
-    # Construye y sube la imagen de la API
-    - echo "=== Construyendo imagen de la API ==="
-    - docker build --target api_runner --cache-from $API_IMAGE --tag $API_IMAGE .
-    - docker push $API_IMAGE
+    - 'echo "=== Construyendo imagen de la API ==="'
+    - 'docker build --target api_runner --cache-from $API_IMAGE --tag $API_IMAGE .'
+    - 'docker push $API_IMAGE'
     
-    # Construye y sube la imagen del Worker
-    - echo "=== Construyendo imagen del Worker ==="
-    - docker build --target worker_runner --cache-from $WORKER_IMAGE --tag $WORKER_IMAGE .
-    - docker push $WORKER_IMAGE
+    - 'echo "=== Construyendo imagen del Worker ==="'
+    - 'docker build --target worker_runner --cache-from $WORKER_IMAGE --tag $WORKER_IMAGE .'
+    - 'docker push $WORKER_IMAGE'
   rules:
     - if: $CI_COMMIT_BRANCH == "main"
     - if: $CI_COMMIT_BRANCH == "develop"
@@ -84,75 +82,47 @@ deploy:
   tags:
     - rag-runner-group3
   environment:
-    name: production/$CI_COMMIT_REF_NAME # Define un entorno de GitLab para seguimiento
+    name: production/$CI_COMMIT_REF_NAME
   script:
-    - echo "=== Desplegando todos los servicios en la VPS ==="
-    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+    - 'echo "=== Desplegando todos los servicios en la VPS ==="'
+    - 'echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"'
 
     # --- Despliegue de MinIO (Paso 1) ---
-    - echo "Desplegando MinIO..."
-    - docker pull minio/minio:latest
-    - docker stop $MINIO_CONTAINER_NAME || true
-    - docker rm $MINIO_CONTAINER_NAME || true
-    - docker run -d --restart always --name $MINIO_CONTAINER_NAME \
-      -p 9000:9000 \
-      -p 9001:9001 \
-      -e "MINIO_ROOT_USER=$MINIO_ACCESS_KEY" \
-      -e "MINIO_ROOT_PASSWORD=$MINIO_SECRET_KEY" \
-      -v minio_data_prod:/data \
-      minio/minio:latest server /data --console-address ":9001"
+    - 'echo "Desplegando MinIO..."'
+    - 'docker pull minio/minio:latest'
+    - 'docker stop $MINIO_CONTAINER_NAME || true'
+    - 'docker rm $MINIO_CONTAINER_NAME || true'
+    - docker run -d --restart always --name $MINIO_CONTAINER_NAME -p 9000:9000 -p 9001:9001 -e "MINIO_ROOT_USER=$MINIO_ACCESS_KEY" -e "MINIO_ROOT_PASSWORD=$MINIO_SECRET_KEY" -v minio_data_prod:/data minio/minio:latest server /data --console-address ":9001"
 
     # --- Despliegue de Ollama (Paso 2) ---
-    - echo "Desplegando Ollama..."
-    - docker pull ollama/ollama:latest
-    - docker stop $OLLAMA_CONTAINER_NAME || true
-    - docker rm $OLLAMA_CONTAINER_NAME || true
-    - docker run -d --restart always --name $OLLAMA_CONTAINER_NAME -p 11434:11434 -v ollama_data_prod:/root/.ollama ollama/ollama:latest
-    - echo "Ollama desplegado. Esperando para descargar modelos..."
-    - sleep 15 # Espera para que Ollama inicie
-    - docker exec $OLLAMA_CONTAINER_NAME ollama pull llama3.2 || echo "Advertencia: Fallo al descargar llama3.2. Puede que ya exista o haya un problema con Ollama."
-    - docker exec $OLLAMA_CONTAINER_NAME ollama pull nomic-embed-text || echo "Advertencia: Fallo al descargar nomic-embed-text. Puede que ya exista."
+    - 'echo "Desplegando Ollama..."'
+    - 'docker pull ollama/ollama:latest'
+    - 'docker stop $OLLAMA_CONTAINER_NAME || true'
+    - 'docker rm $OLLAMA_CONTAINER_NAME || true'
+    - 'docker run -d --restart always --name $OLLAMA_CONTAINER_NAME -p 11434:11434 -v ollama_data_prod:/root/.ollama ollama/ollama:latest'
+    - 'echo "Ollama desplegado. Esperando para descargar modelos..."'
+    - sleep 15
+    - 'docker exec $OLLAMA_CONTAINER_NAME ollama pull llama3.2 || echo "Advertencia: Fallo al descargar llama3.2."'
+    - 'docker exec $OLLAMA_CONTAINER_NAME ollama pull nomic-embed-text || echo "Advertencia: Fallo al descargar nomic-embed-text."'
 
     # --- Despliegue de la API (Paso 3) ---
-    - echo "Desplegando API..."
-    - docker pull $API_IMAGE
-    - docker stop $API_CONTAINER_NAME || true
-    - docker rm $API_CONTAINER_NAME || true
-    - docker run -d --restart always --name $API_CONTAINER_NAME -p 7001:7001 \
-      --add-host=ollama:127.0.0.1 \
-      --add-host=minio:127.0.0.1 \
-      -e DATABASE_URL="$DATABASE_URL" \
-      -e REDIS_URL="$REDIS_URL" \
-      -e API_PORT=7001 \
-      -e OLLAMA_URL="http://ollama:11434" \
-      -e MINIO_ENDPOINT="http://minio:9000" \
-      -e MINIO_ACCESS_KEY="$MINIO_ACCESS_KEY" \
-      -e MINIO_SECRET_KEY="$MINIO_SECRET_KEY" \
-      -e RAG_EMBEDDING_PROVIDER="nomic" \
-      $API_IMAGE
+    - 'echo "Desplegando API..."'
+    - 'docker pull $API_IMAGE'
+    - 'docker stop $API_CONTAINER_NAME || true'
+    - 'docker rm $API_CONTAINER_NAME || true'
+    - docker run -d --restart always --name $API_CONTAINER_NAME -p 7001:7001 --add-host=ollama:127.0.0.1 --add-host=minio:127.0.0.1 -e DATABASE_URL="$DATABASE_URL" -e REDIS_URL="$REDIS_URL" -e API_PORT=7001 -e OLLAMA_URL="http://ollama:11434" -e MINIO_ENDPOINT="http://minio:9000" -e MINIO_ACCESS_KEY="$MINIO_ACCESS_KEY" -e MINIO_SECRET_KEY="$MINIO_SECRET_KEY" -e RAG_EMBEDDING_PROVIDER="nomic" $API_IMAGE
 
     # --- Despliegue del Worker (Paso 4) ---
-    - echo "Desplegando Worker..."
-    - docker pull $WORKER_IMAGE
-    - docker stop $WORKER_CONTAINER_NAME || true
-    - docker rm $WORKER_CONTAINER_NAME || true
-    - docker run -d --restart always --name $WORKER_CONTAINER_NAME \
-      --add-host=ollama:127.0.0.1 \
-      --add-host=minio:127.0.0.1 \
-      -e DATABASE_URL="$DATABASE_URL" \
-      -e CELERY_BROKER_URL="$CELERY_BROKER_URL" \
-      -e CELERY_RESULT_BACKEND="$CELERY_RESULT_BACKEND" \
-      -e OLLAMA_URL="http://ollama:11434" \
-      -e MINIO_ENDPOINT="http://minio:9000" \
-      -e MINIO_ACCESS_KEY="$MINIO_ACCESS_KEY" \
-      -e MINIO_SECRET_KEY="$MINIO_SECRET_KEY" \
-      -e RAG_EMBEDDING_PROVIDER="nomic" \
-      $WORKER_IMAGE
+    - 'echo "Desplegando Worker..."'
+    - 'docker pull $WORKER_IMAGE'
+    - 'docker stop $WORKER_CONTAINER_NAME || true'
+    - 'docker rm $WORKER_CONTAINER_NAME || true'
+    - docker run -d --restart always --name $WORKER_CONTAINER_NAME --add-host=ollama:127.0.0.1 --add-host=minio:127.0.0.1 -e DATABASE_URL="$DATABASE_URL" -e CELERY_BROKER_URL="$CELERY_BROKER_URL" -e CELERY_RESULT_BACKEND="$CELERY_RESULT_BACKEND" -e OLLAMA_URL="http://ollama:11434" -e MINIO_ENDPOINT="http://minio:9000" -e MINIO_ACCESS_KEY="$MINIO_ACCESS_KEY" -e MINIO_SECRET_KEY="$MINIO_SECRET_KEY" -e RAG_EMBEDDING_PROVIDER="nomic" $WORKER_IMAGE
       
-    - echo "=== Despliegue completado. Limpiando imágenes antiguas... ==="
-    - docker image prune -f --filter "until=24h"
-    - echo "Contenedores activos en la VPS:"
-    - docker ps
+    - 'echo "=== Despliegue completado. Limpiando imágenes antiguas... ==="'
+    - 'docker image prune -f --filter "until=24h"'
+    - 'echo "Contenedores activos en la VPS:"'
+    - 'docker ps'
   rules:
     - if: $CI_COMMIT_BRANCH == "main"
       when: on_success
