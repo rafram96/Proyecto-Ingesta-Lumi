@@ -84,23 +84,42 @@ deploy:
   environment:
     name: production/$CI_COMMIT_REF_NAME
   script:
-    - 'echo "=== Desplegando todos los servicios en la VPS ==="'
+    - 'echo "=== Iniciando despliegue en la VPS ==="'
     - 'echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"'
 
-    - 'echo "=== Verificando qué proceso está usando el puerto 7001 ==="'
-    - 'apt-get update && apt-get install -y iproute2 || echo "iproute2 ya instalado"' # 'ss' es parte de iproute2
-    - 'ss -ltnp | grep 7001 || echo "Diagnóstico: Puerto 7001 parece estar libre."'
-    - 'echo "=== Listando todos los contenedores Docker activos ==="'
+    # --- PASO 0: DIAGNÓSTICO Y LIMPIEZA PREVIA ---
+    - 'echo "=== Verificando ocupación del puerto 7001 ==="'
+    - 'apt-get update -qq && apt-get install -y -qq iproute2 || echo "iproute2 ya instalado"'
+    - 'OCCUPYING_PID=$(ss -ltnp "sport = :7001" | grep -oP "pid=\K\d+")'
+    - |
+      if [ -n "$OCCUPYING_PID" ]; then
+        echo "¡Advertencia! El puerto 7001 está ocupado por el proceso con PID $OCCUPYING_PID."
+        PROCESS_INFO=$(ps -p $OCCUPYING_PID -o comm=)
+        echo "Proceso: $PROCESS_INFO"
+        CONTAINER_ID=$(docker ps -q --filter "publish=7001")
+        if [ -n "$CONTAINER_ID" ]; then
+          CONTAINER_NAME=$(docker inspect --format '{{.Name}}' $CONTAINER_ID | sed 's/\///')
+          echo "El puerto está ocupado por el contenedor: $CONTAINER_NAME (ID: $CONTAINER_ID)"
+          echo "Intentando detener y eliminar el contenedor $CONTAINER_NAME..."
+          docker stop $CONTAINER_NAME || echo "No se pudo detener $CONTAINER_NAME"
+          docker rm $CONTAINER_NAME || echo "No se pudo eliminar $CONTAINER_NAME"
+        else
+          echo "El proceso no parece ser un contenedor Docker. Esto podría ser un problema."
+        fi
+      else
+        echo "Diagnóstico: El puerto 7001 parece estar libre. Procediendo..."
+      fi
+    - 'echo "=== Listando todos los contenedores Docker antes de la limpieza ==="'
     - 'docker ps -a'
-    
-    # --- Despliegue de MinIO (Paso 1) ---
+
+    # --- PASO 1: Despliegue de MinIO ---
     - 'echo "Desplegando MinIO..."'
     - 'docker pull minio/minio:latest'
     - 'docker stop $MINIO_CONTAINER_NAME || true'
     - 'docker rm $MINIO_CONTAINER_NAME || true'
     - docker run -d --restart always --name $MINIO_CONTAINER_NAME -p 9000:9000 -p 9001:9001 -e "MINIO_ROOT_USER=$MINIO_ACCESS_KEY" -e "MINIO_ROOT_PASSWORD=$MINIO_SECRET_KEY" -v minio_data_prod:/data minio/minio:latest server /data --console-address ":9001"
 
-    # --- Despliegue de Ollama (Paso 2) ---
+    # --- PASO 2: Despliegue de Ollama ---
     - 'echo "Desplegando Ollama..."'
     - 'docker pull ollama/ollama:latest'
     - 'docker stop $OLLAMA_CONTAINER_NAME || true'
@@ -111,24 +130,32 @@ deploy:
     - 'docker exec $OLLAMA_CONTAINER_NAME ollama pull llama3.2 || echo "Advertencia: Fallo al descargar llama3.2."'
     - 'docker exec $OLLAMA_CONTAINER_NAME ollama pull nomic-embed-text || echo "Advertencia: Fallo al descargar nomic-embed-text."'
 
-    # --- Despliegue de la API (Paso 3) ---
+    # --- PASO 3: Despliegue de la API ---
     - 'echo "Desplegando API..."'
     - 'docker pull $API_IMAGE'
-    - 'docker stop $API_CONTAINER_NAME || true'
+    - 'docker stop $API_CONTAINER_NAME || true' # Limpieza del nombre de contenedor esperado
     - 'docker rm $API_CONTAINER_NAME || true'
     - docker run -d --restart always --name $API_CONTAINER_NAME -p 7001:7001 --add-host=ollama:127.0.0.1 --add-host=minio:127.0.0.1 -e DATABASE_URL="$DATABASE_URL" -e REDIS_URL="$REDIS_URL" -e API_PORT=7001 -e OLLAMA_URL="http://ollama:11434" -e MINIO_ENDPOINT="http://minio:9000" -e MINIO_ACCESS_KEY="$MINIO_ACCESS_KEY" -e MINIO_SECRET_KEY="$MINIO_SECRET_KEY" -e RAG_EMBEDDING_PROVIDER="nomic" $API_IMAGE
 
-    # --- Despliegue del Worker (Paso 4) ---
+    # --- PASO 4: Despliegue del Worker ---
     - 'echo "Desplegando Worker..."'
     - 'docker pull $WORKER_IMAGE'
     - 'docker stop $WORKER_CONTAINER_NAME || true'
     - 'docker rm $WORKER_CONTAINER_NAME || true'
-    - docker run -d --restart always --name $WORKER_CONTAINER_NAME --add-host=ollama:127.0.0.1 --add-host=minio:127.0.0.1 -e DATABASE_URL="$DATABASE_URL" -e CELERY_BROKER_URL="$CELERY_BROKER_URL" -e CELERY_RESULT_BACKEND="$CELERY_RESULT_BACKEND" -e OLLAMA_URL="http://ollama:11434" -e MINIO_ENDPOINT="http://minio:9000" -e MINIO_ACCESS_KEY="$MINIO_ACCESS_KEY" -e MINIO_SECRET_KEY="$MINIO_SECRET_KEY" -e RAG_EMBEDDING_PROVIDER="nomic" $WORKER_IMAGE
+    - |
+      - docker run -d --restart always --name $WORKER_CONTAINER_NAME --add-host=ollama:127.0.0.1 --add-host=minio:127.0.0.1 -e DATABASE_URL="$DATABASE_URL" -e CELERY_BROKER_URL="$CELERY_BROKER_URL" -e CELERY_RESULT_BACKEND="$CELERY_RESULT_BACKEND" -e OLLAMA_URL="http://ollama:11434" -e MINIO_ENDPOINT="http://minio:9000" -e MINIO_ACCESS_KEY="$MINIO_ACCESS_KEY" -e MINIO_SECRET_KEY="$MINIO_SECRET_KEY" -e RAG_EMBEDDING_PROVIDER="nomic" $WORKER_IMAGE
       
+    # --- PASO 5: VERIFICACIÓN FINAL ---
     - 'echo "=== Despliegue completado. Limpiando imágenes antiguas... ==="'
     - 'docker image prune -f --filter "until=24h"'
     - 'echo "Contenedores activos en la VPS:"'
     - 'docker ps'
+    - 'echo "Esperando 20 segundos para que la API se inicie..."'
+    - sleep 20
+    - 'echo "Realizando health check a la API en http://localhost:7001/health"'
+    - 'curl --fail http://localhost:7001/health || (echo "Health check falló. Mostrando logs del contenedor API..." && docker logs $API_CONTAINER_NAME && exit 1)'
+    - 'echo "✅ Health check de la API exitoso."'
+
   rules:
     - if: $CI_COMMIT_BRANCH == "main"
       when: on_success
