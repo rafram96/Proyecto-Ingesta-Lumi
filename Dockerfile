@@ -14,6 +14,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     git \
     && rm -rf /var/lib/apt/lists/*
 
+RUN ls -R /usr/share/tesseract-ocr
+
 # Copia solo requirements.txt para aprovechar el cache de Docker
 COPY requirements.txt .
 
