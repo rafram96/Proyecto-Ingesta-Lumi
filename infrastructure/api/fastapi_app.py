@@ -4,6 +4,9 @@ from pydantic import BaseModel
 import asyncpg
 import redis.asyncio as aioredis
 import uvicorn
+from adapters.input.api.endpoints import documentos # Importa tu nuevo router
+import logging
+from infrastructure.config import settings
 from typing import Dict
 
 app = FastAPI(title="RAG System API", version="1.0.0")
@@ -106,3 +109,31 @@ if __name__ == "__main__":
         port=port,
         reload=False
     )
+
+# Configurar el logger
+logging.basicConfig(level=settings.LOG_LEVEL.upper(),
+                    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+logger = logging.getLogger(__name__)
+
+app = FastAPI(
+    title=settings.APP_NAME,
+    description="API para el sistema RAG de Lumi, incluyendo gestión de documentos y consultas.",
+    version="0.1.0",
+    debug=settings.DEBUG
+)
+
+# Incluye tus routers
+app.include_router(documentos.router, prefix="/documentos", tags=["Documentos"])
+# TODO: Incluir otros routers aquí a medida que los desarrolles (ej. autenticación, quizzes)
+
+@app.get("/health", summary="Health check", tags=["Health"])
+async def health_check():
+    return {"status": "ok", "message": "RAG System is up and running!"}
+
+# Si necesitas un evento de arranque para crear tablas o algo similar
+@app.on_event("startup")
+async def startup_event():
+    logger.info("Aplicación iniciada. Creando tablas si no existen...")
+    from infrastructure.database.database import create_all_tables
+    create_all_tables()
+    logger.info("Tablas creadas (si no existían).")
