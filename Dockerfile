@@ -1,5 +1,5 @@
 # -------------------------------------------------------------------------------------------
-# STAGE 1: builder - Instala todas las dependencias pesadas una sola vez
+# STAGE 1: builder
 # -------------------------------------------------------------------------------------------
 FROM python:3.12-slim-bookworm AS builder
 
@@ -8,61 +8,54 @@ ENV PYTHONUNBUFFERED=1
 
 WORKDIR /app
 
-# Instala dependencias del sistema
+# Dependencias del sistema (incluye tesseract)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
+    libpq-dev \
     tesseract-ocr \
     tesseract-ocr-spa \
-    libpq-dev \
-    git \
+    poppler-utils \
     && rm -rf /var/lib/apt/lists/*
 
-# Copia solo requirements.txt para aprovechar el cache de Docker
 COPY requirements.txt .
 
-# !!--- AQUÍ ESTÁ LA CORRECCIÓN ---!!
-# Primero CREA el entorno virtual, luego actualiza el PATH
 RUN python3 -m venv /opt/venv
-
-# Ahora actualiza el PATH para usar el venv
 ENV PATH="/opt/venv/bin:$PATH"
 
-# Instala las dependencias de Python DENTRO del venv
-RUN pip install --no-cache-dir --upgrade pip && \
+RUN pip install --no-cache-dir --upgrade pip setuptools wheel && \
     pip install --no-cache-dir -r requirements.txt
 
-# Copia el código fuente
+# Verifica instalación
+RUN python -c "import asyncpg; import langchain; import pytesseract; print('✅ Deps OK')"
+
 COPY . .
 
 # -------------------------------------------------------------------------------------------
-# STAGE 2: runner - Base común para las imágenes finales
+# STAGE 2: runner
 # -------------------------------------------------------------------------------------------
 FROM python:3.12-slim-bookworm AS runner
 
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
+ENV PYTHONPATH=/app
 
 WORKDIR /app
 
-# Copia el entorno virtual pre-construido de la etapa 'builder'
-COPY --from=builder /opt/venv /opt/venv
-
-# Actualiza el PATH en la nueva etapa para que encuentre los ejecutables de Python
-ENV PATH="/opt/venv/bin:$PATH"
-
-# Instala solo las librerías de runtime necesarias
+# Runtime deps (incluye tesseract)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libpq5 \
     tesseract-ocr \
     tesseract-ocr-spa \
+    poppler-utils \
     && rm -rf /var/lib/apt/lists/*
 
-# Copia el código de la aplicación
-COPY --from=builder /app .
-ENV PYTHONPATH=/app
+COPY --from=builder /opt/venv /opt/venv
+COPY --from=builder /app /app
+
+ENV PATH="/opt/venv/bin:$PATH"
 
 # -------------------------------------------------------------------------------------------
-# STAGE 3: api_runner - Imagen final para la API FastAPI
+# STAGE 3: api_runner
 # -------------------------------------------------------------------------------------------
 FROM runner AS api_runner
 
@@ -70,7 +63,7 @@ EXPOSE 7001
 CMD ["uvicorn", "infrastructure.api.fastapi_app:app", "--host", "0.0.0.0", "--port", "7001"]
 
 # -------------------------------------------------------------------------------------------
-# STAGE 4: worker_runner - Imagen final para el worker de Celery
+# STAGE 4: worker_runner
 # -------------------------------------------------------------------------------------------
 FROM runner AS worker_runner
 

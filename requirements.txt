@@ -1,50 +1,65 @@
-# Core / Data
-numpy>=1.24.0
-pandas>=2.0.0
-scikit-learn>=1.2.0
+# =============================================================================
+# REQUIREMENTS OPTIMIZADO - RAG System con OCR, PDFs y Embeddings
+# =============================================================================
 
-# LLM tooling
-transformers>=4.30.0
-sentence-transformers>=2.2.0
-langchain>=0.0.318
-langchain-community
-pgvector 
+# --- CORE WEB FRAMEWORK ---
+fastapi==0.104.1
+uvicorn[standard]==0.24.0
+pydantic==2.5.0
+pydantic-settings==2.1.0
+python-multipart==0.0.6
 
-# API & validation
-fastapi>=0.95.0
-uvicorn[standard]>=0.20.0
-pydantic>=1.10.12
-python-multipart>=0.0.5
+# --- DATABASE ---
+sqlalchemy==2.0.23
+psycopg2-binary==2.9.9
+asyncpg==0.29.0
+alembic==1.13.0
+pgvector==0.2.4
 
-# Database & ORM
-sqlalchemy>=2.0.0,<2.2 # Actualizado a una versión más reciente
-psycopg2-binary>=2.9.7
-alembic>=1.10.0
+# --- REDIS & CELERY ---
+redis==5.0.1
+celery==5.3.4
 
-# Caching / Task queue
-redis>=4.5.0
-celery>=5.2.0
+# --- STORAGE ---
+minio==7.2.0
 
-# Cloud / Storage / infra clients
-boto3>=1.26.0
-minio>=7.1.0
+# --- UTILITIES ---
+python-dotenv==1.0.0
+PyYAML==6.0.1
+requests==2.31.0
+httpx==0.25.2
+tenacity==8.2.3
 
-# OCR / PDF / images
-pypdf>=3.10.0 # LangChain lo usa
-Pillow>=9.5.0
-pytesseract>=0.3.10
+# --- LANGCHAIN (Core + Integraciones necesarias) ---
+langchain==0.1.0
+langchain-community==0.0.10
+langchain-core==0.1.10
 
-# Otros
-requests>=2.28.0
-httpx>=0.24.0
-python-dotenv>=1.0.0
-PyYAML>=6.0
-ollama>=0.1.0 # Cliente oficial de Ollama
-tenacity
+# --- EMBEDDINGS (Elige UNO según tu estrategia) ---
+ollama==0.1.0
 
-# Testing & Linting
-pytest>=7.2.0
-pytest-asyncio>=0.21.0
-pytest-cov>=4.0.0
-black>=22.0.0
-flake8>=5.0.0
+
+
+# --- DOCUMENT PROCESSING ---
+pypdf==3.17.4
+PyPDF2==3.0.1  # Alternativa/complemento a pypdf
+
+# OCR (Tesseract wrapper)
+pytesseract==0.3.10
+Pillow==10.1.0  # Necesario para pytesseract
+
+# Utilidades para documentos
+pdf2image==1.16.3  # Para convertir PDF a imágenes antes de OCR
+python-magic==0.4.27  # Para detectar tipos de archivos
+
+# --- TEXT PROCESSING ---
+tiktoken==0.5.2 
+
+# --- TESTING ---
+pytest==7.4.3
+pytest-asyncio==0.21.1
+pytest-cov==4.1.0
+
+# --- CODE QUALITY
+black==23.12.1
+flake8==7.0.0
