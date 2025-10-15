@@ -59,16 +59,17 @@ docker-build:
   tags:
     - rag-runner-group3
   timeout: 2h
-  # ... (sin cambios, ya está optimizado)
   before_script:
     - 'echo "=== Login al registro de GitLab ==="'
     - 'echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"'
   script:
-    - 'echo "=== Construyendo imagen de la API ==="'
-    - 'docker build --target api_runner --cache-from $API_IMAGE --tag $API_IMAGE .'
+    # !!--- CAMBIOS CLAVE AQUÍ ---!!
+    - 'echo "=== Construyendo imagen de la API (BUILD LIMPIO) ==="'
+    - 'docker build --pull --no-cache --target api_runner --tag $API_IMAGE .'
     - 'docker push $API_IMAGE'
-    - 'echo "=== Construyendo imagen del Worker ==="'
-    - 'docker build --target worker_runner --cache-from $WORKER_IMAGE --tag $WORKER_IMAGE .'
+    
+    - 'echo "=== Construyendo imagen del Worker (BUILD LIMPIO) ==="'
+    - 'docker build --pull --no-cache --target worker_runner --tag $WORKER_IMAGE .'
     - 'docker push $WORKER_IMAGE'
   rules:
     - if: $CI_COMMIT_BRANCH == "main"

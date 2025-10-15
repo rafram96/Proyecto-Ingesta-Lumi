@@ -20,14 +20,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Copia solo requirements.txt para aprovechar el cache de Docker
 COPY requirements.txt .
 
-# Crea un entorno virtual
-ENV VIRTUAL_ENV=/opt/venv
-# ¡IMPORTANTE! Asegúrate de que el PATH se actualice en esta etapa para que pip funcione correctamente
-ENV PATH="$VIRTUAL_ENV/bin:$PATH" 
+# !!--- AQUÍ ESTÁ LA CORRECCIÓN ---!!
+# Primero CREA el entorno virtual, luego actualiza el PATH
+RUN python3 -m venv /opt/venv
 
-# Instala las dependencias de Python
-RUN pip install --no-cache-dir --upgrade pip
-RUN pip install --no-cache-dir -r requirements.txt
+# Ahora actualiza el PATH para usar el venv
+ENV PATH="/opt/venv/bin:$PATH"
+
+# Instala las dependencias de Python DENTRO del venv
+RUN pip install --no-cache-dir --upgrade pip && \
+    pip install --no-cache-dir -r requirements.txt
 
 # Copia el código fuente
 COPY . .
@@ -45,7 +47,6 @@ WORKDIR /app
 # Copia el entorno virtual pre-construido de la etapa 'builder'
 COPY --from=builder /opt/venv /opt/venv
 
-# !!--- ESTA ES LA LÍNEA MÁS IMPORTANTE Y LA SOLUCIÓN ---!!
 # Actualiza el PATH en la nueva etapa para que encuentre los ejecutables de Python
 ENV PATH="/opt/venv/bin:$PATH"
 
