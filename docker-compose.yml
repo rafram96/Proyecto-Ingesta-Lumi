@@ -18,8 +18,10 @@ services:
       - OLLAMA_URL=http://ollama:11434
       - MINIO_ENDPOINT=minio:9000 # Conecta al servicio MinIO interno de Docker Compose
     depends_on:
-      - ollama
-      - minio # La API depende de MinIO
+      ollama:
+        condition: service_healthy
+      minio:
+        condition: service_started
 
   # Servicio del Worker de Celery
   worker:
@@ -35,16 +37,44 @@ services:
       - OLLAMA_URL=http://ollama:11434
       - MINIO_ENDPOINT=minio:9000
     depends_on:
-      - ollama
-      - minio # El worker también depende de MinIO
+      ollama:
+        condition: service_healthy
+      minio:
+        condition: service_started
 
-  # Servicio de Ollama (Local para desarrollo)
+  # Servicio de Ollama (Local para desarrollo con modelos pre-descargados)
   ollama:
     image: ollama/ollama:latest
     ports:
       - "11434:11434"
     volumes:
       - ollama_data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:11434/api/tags"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        ollama serve &
+        
+        echo "⏳ Esperando a que Ollama esté listo..."
+        sleep 10
+        curl -f http://localhost:11434/api/tags
+        echo "📥 Descargando modelo LLM (llama3.2)..."
+        ollama pull llama3.2:latest || echo "⚠️  Modelo llama3.2 ya existe o falló descarga"
+        
+        echo "📥 Descargando modelo de embeddings (nomic-embed-text)..."
+        ollama pull nomic-embed-text || echo "⚠️  Modelo nomic-embed ya existe o falló descarga"
+        
+        echo "✅ Modelos listos. Ollama operativo."
+        
+        ollama list
+        
+        # Mantiene el proceso activo
+        wait
 
   # Servicio de MinIO
   minio:
@@ -58,6 +88,11 @@ services:
     command: server /data --console-address ":9001"
     volumes:
       - minio_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
 
 volumes:
   ollama_data:
