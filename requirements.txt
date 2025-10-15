@@ -1,65 +1,55 @@
 # =============================================================================
-# REQUIREMENTS OPTIMIZADO - RAG System con OCR, PDFs y Embeddings
+# REQUIREMENTS - LangChain MODERNO con Pydantic v2
 # =============================================================================
 
 # --- CORE WEB FRAMEWORK ---
-fastapi==0.104.1
-uvicorn[standard]==0.24.0
-pydantic==2.5.0
-pydantic-settings==2.1.0
+fastapi==0.115.0  # Actualizado
+uvicorn[standard]==0.32.0  # Actualizado
+pydantic==2.10.3  # Última versión de Pydantic v2
+pydantic-settings==2.6.1  # Actualizado
 python-multipart==0.0.6
 
 # --- DATABASE ---
-sqlalchemy==2.0.23
-psycopg2-binary==2.9.9
-asyncpg==0.29.0
-alembic==1.13.0
-pgvector==0.2.4
+sqlalchemy==2.0.36  # Actualizado
+psycopg2-binary==2.9.10  # Actualizado
+asyncpg==0.30.0  # Actualizado
+alembic==1.14.0  # Actualizado
+pgvector==0.3.6  # Actualizado
 
 # --- REDIS & CELERY ---
-redis==5.0.1
-celery==5.3.4
+redis==5.2.0  # Actualizado
+celery==5.4.0  # Actualizado
 
 # --- STORAGE ---
-minio==7.2.0
+minio==7.2.10  # Actualizado
 
 # --- UTILITIES ---
-python-dotenv==1.0.0
-PyYAML==6.0.1
-requests==2.31.0
-httpx==0.25.2
-tenacity==8.2.3
+python-dotenv==1.0.1
+PyYAML==6.0.2
+requests==2.32.3
+httpx==0.28.1
+tenacity==9.0.0
 
-# --- LANGCHAIN (Core + Integraciones necesarias) ---
-langchain==0.1.0
-langchain-community==0.0.10
-langchain-core==0.1.10
+# --- LANGCHAIN (Versiones MODERNAS con soporte Pydantic v2) ---
+langchain==0.3.13  # Última versión estable
+langchain-community==0.3.13
+langchain-core==0.3.28
+langchain-text-splitters==0.3.2
+langsmith==0.2.7
 
-# --- EMBEDDINGS (Elige UNO según tu estrategia) ---
-ollama==0.1.0
-
-
+# --- EMBEDDINGS ---
+langchain-ollama==0.2.2  # Integración oficial Ollama
 
 # --- DOCUMENT PROCESSING ---
-pypdf==3.17.4
-PyPDF2==3.0.1  # Alternativa/complemento a pypdf
-
-# OCR (Tesseract wrapper)
-pytesseract==0.3.10
-Pillow==10.1.0  # Necesario para pytesseract
-
-# Utilidades para documentos
-pdf2image==1.16.3  # Para convertir PDF a imágenes antes de OCR
-python-magic==0.4.27  # Para detectar tipos de archivos
+pypdf==5.1.0  # Actualizado
+pytesseract==0.3.13
+Pillow==11.0.0
+pdf2image==1.17.0
 
 # --- TEXT PROCESSING ---
-tiktoken==0.5.2 
+tiktoken==0.8.0
 
 # --- TESTING ---
-pytest==7.4.3
-pytest-asyncio==0.21.1
-pytest-cov==4.1.0
-
-# --- CODE QUALITY
-black==23.12.1
-flake8==7.0.0
+pytest==8.3.4
+pytest-asyncio==0.24.0
+pytest-cov==6.0.0
