@@ -4,7 +4,7 @@ import logging
 import uuid # Para generar un ID temporal de profesor si no está implementado el login
 
 from core.ports.input.procesar_documento_input_port import ProcesarDocumentoInputPort
-from core.use_cases.procesar_documento import ProcesarDocumentoUseCase
+from core.use_cases.procesar_documento import ProcesarDocumentoUseCaseLangChain
 from infrastructure.database.database import get_db
 from infrastructure.config import settings
 from sqlalchemy.orm import Session
