@@ -22,8 +22,8 @@ COPY requirements.txt .
 
 # Crea un entorno virtual
 ENV VIRTUAL_ENV=/opt/venv
-RUN python3 -m venv $VIRTUAL_ENV
-ENV PATH="$VIRTUAL_ENV/bin:$PATH"
+# ¡IMPORTANTE! Asegúrate de que el PATH se actualice en esta etapa para que pip funcione correctamente
+ENV PATH="$VIRTUAL_ENV/bin:$PATH" 
 
 # Instala las dependencias de Python
 RUN pip install --no-cache-dir --upgrade pip
@@ -44,7 +44,10 @@ WORKDIR /app
 
 # Copia el entorno virtual pre-construido de la etapa 'builder'
 COPY --from=builder /opt/venv /opt/venv
-ENV PATH="$VIRTUAL_ENV/bin:$PATH"
+
+# !!--- ESTA ES LA LÍNEA MÁS IMPORTANTE Y LA SOLUCIÓN ---!!
+# Actualiza el PATH en la nueva etapa para que encuentre los ejecutables de Python
+ENV PATH="/opt/venv/bin:$PATH"
 
 # Instala solo las librerías de runtime necesarias
 RUN apt-get update && apt-get install -y --no-install-recommends \

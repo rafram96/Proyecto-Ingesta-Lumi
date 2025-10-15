@@ -1,0 +1,34 @@
+# Entorno virtual
+venv/
+.venv/
+
+# Cache de Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Cache de herramientas
+.pytest_cache/
+.cache/
+.mypy_cache/
+.tox/
+.nox/
+
+# Archivos de configuración de IDEs
+.vscode/
+.idea/
+
+# Archivos de Git
+.git
+.gitignore
+
+# Archivos de entorno local
+.env
+.env.local
+.env.*
+
+# Archivos de salida de builds
+dist/
+build/
+*.egg-info/
