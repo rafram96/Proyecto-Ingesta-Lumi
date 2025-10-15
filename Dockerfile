@@ -1,5 +1,5 @@
 # -------------------------------------------------------------------------------------------
-# STAGE 1: builder - Esta etapa SÍ se ejecutará ahora
+# STAGE 1: builder - Instala todas las dependencias pesadas una sola vez
 # -------------------------------------------------------------------------------------------
 FROM python:3.12-slim-bookworm AS builder
 
@@ -17,46 +17,57 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     git \
     && rm -rf /var/lib/apt/lists/*
 
-# !!--- COMANDO DE DEPURACIÓN AGRESIVA (el que nos dará la respuesta) ---!!
-RUN echo "Buscando la ruta de tessdata..." && find / -name spa.traineddata 2>/dev/null || echo "Archivo spa.traineddata no encontrado"
-
 # Copia solo requirements.txt para aprovechar el cache de Docker
 COPY requirements.txt .
 
-# ... (El resto de la etapa builder, incluyendo pip install y COPY . ., sigue igual)
+# Crea un entorno virtual
 ENV VIRTUAL_ENV=/opt/venv
 RUN python3 -m venv $VIRTUAL_ENV
 ENV PATH="$VIRTUAL_ENV/bin:$PATH"
+
+# Instala las dependencias de Python
 RUN pip install --no-cache-dir --upgrade pip
 RUN pip install --no-cache-dir -r requirements.txt
+
+# Copia el código fuente
 COPY . .
 
 # -------------------------------------------------------------------------------------------
-# STAGE 2: runner - TEMPORALMENTE MODIFICADO PARA FORZAR EL BUILDER
+# STAGE 2: runner - Base común para las imágenes finales
 # -------------------------------------------------------------------------------------------
 FROM python:3.12-slim-bookworm AS runner
 
+ENV PYTHONDONTWRITEBYTECODE=1
+ENV PYTHONUNBUFFERED=1
+
 WORKDIR /app
 
-# !!--- LÍNEA CLAVE PARA FORZAR LA EJECUCIÓN DEL BUILDER ---!!
-# Copia un archivo que sabemos que existe en el builder, como requirements.txt
-COPY --from=builder /app/requirements.txt /app/requirements.txt
+# Copia el entorno virtual pre-construido de la etapa 'builder'
+COPY --from=builder /opt/venv /opt/venv
+ENV PATH="$VIRTUAL_ENV/bin:$PATH"
 
-# Las líneas que causan el error siguen comentadas
-# COPY --from=builder /opt/venv /opt/venv
-# ...
-# COPY --from=builder /usr/share/tesseract-ocr/4.00/tessdata /usr/share/tesseract-ocr/4.00/tessdata
-# ...
+# Instala solo las librerías de runtime necesarias
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libpq5 \
+    tesseract-ocr \
+    tesseract-ocr-spa \
+    && rm -rf /var/lib/apt/lists/*
 
-# Comando de prueba para que el stage no esté vacío
-RUN echo "Etapa runner en modo de depuración."
-
+# Copia el código de la aplicación
+COPY --from=builder /app .
+ENV PYTHONPATH=/app
 
 # -------------------------------------------------------------------------------------------
-# STAGES 3 y 4: api_runner y worker_runner (Sin cambios)
+# STAGE 3: api_runner - Imagen final para la API FastAPI
 # -------------------------------------------------------------------------------------------
 FROM runner AS api_runner
-CMD ["echo", "Build de depuración. La app no se iniciará."]
 
+EXPOSE 7001
+CMD ["uvicorn", "infrastructure.api.fastapi_app:app", "--host", "0.0.0.0", "--port", "7001"]
+
+# -------------------------------------------------------------------------------------------
+# STAGE 4: worker_runner - Imagen final para el worker de Celery
+# -------------------------------------------------------------------------------------------
 FROM runner AS worker_runner
-CMD ["echo", "Build de depuración. El worker no se iniciará."]
+
+CMD ["celery", "-A", "infrastructure.celery.celery_app", "worker", "--loglevel=INFO"]
