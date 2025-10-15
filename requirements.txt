@@ -1,27 +1,27 @@
 # =============================================================================
-# REQUIREMENTS - LangChain MODERNO con Pydantic v2
+# REQUIREMENTS - LangChain MODERNO con Pydantic v2 (VERSIONES COMPATIBLES)
 # =============================================================================
 
 # --- CORE WEB FRAMEWORK ---
-fastapi==0.115.0  # Actualizado
-uvicorn[standard]==0.32.0  # Actualizado
-pydantic==2.10.3  # Última versión de Pydantic v2
-pydantic-settings==2.6.1  # Actualizado
+fastapi==0.115.0
+uvicorn[standard]==0.32.0
+pydantic==2.10.3
+pydantic-settings==2.6.1
 python-multipart==0.0.6
 
 # --- DATABASE ---
-sqlalchemy==2.0.36  # Actualizado
-psycopg2-binary==2.9.10  # Actualizado
-asyncpg==0.30.0  # Actualizado
-alembic==1.14.0  # Actualizado
-pgvector==0.3.6  # Actualizado
+sqlalchemy==2.0.36
+psycopg2-binary==2.9.10
+asyncpg==0.30.0
+alembic==1.14.0
+pgvector==0.3.6
 
 # --- REDIS & CELERY ---
-redis==5.2.0  # Actualizado
-celery==5.4.0  # Actualizado
+redis==5.2.0
+celery==5.4.0
 
 # --- STORAGE ---
-minio==7.2.10  # Actualizado
+minio==7.2.10
 
 # --- UTILITIES ---
 python-dotenv==1.0.1
@@ -30,18 +30,18 @@ requests==2.32.3
 httpx==0.28.1
 tenacity==9.0.0
 
-# --- LANGCHAIN (Versiones MODERNAS con soporte Pydantic v2) ---
-langchain==0.3.13  # Última versión estable
+# --- LANGCHAIN (Versiones compatibles - sin especificar minor versions exactas) ---
+langchain==0.3.13
 langchain-community==0.3.13
 langchain-core==0.3.28
-langchain-text-splitters==0.3.2
+langchain-text-splitters>=0.3.3,<0.4.0  # ⬅️ CAMBIADO: rango en vez de versión exacta
 langsmith==0.2.7
 
 # --- EMBEDDINGS ---
-langchain-ollama==0.2.2  # Integración oficial Ollama
+langchain-ollama==0.2.2
 
 # --- DOCUMENT PROCESSING ---
-pypdf==5.1.0  # Actualizado
+pypdf==5.1.0
 pytesseract==0.3.13
 Pillow==11.0.0
 pdf2image==1.17.0
