@@ -1,5 +1,5 @@
 # =============================================================================
-# REQUIREMENTS - LangChain MODERNO con Pydantic v2 (VERSIONES COMPATIBLES)
+# REQUIREMENTS - RAG System con LangChain, OCR, PDFs y Embeddings
 # =============================================================================
 
 # --- CORE WEB FRAMEWORK ---
@@ -30,15 +30,17 @@ requests==2.32.3
 httpx==0.28.1
 tenacity==9.0.0
 
-# --- LANGCHAIN (Versiones compatibles - sin especificar minor versions exactas) ---
+# --- LANGCHAIN (Versiones compatibles con Pydantic v2) ---
 langchain==0.3.13
 langchain-community==0.3.13
 langchain-core==0.3.28
-langchain-text-splitters>=0.3.3,<0.4.0  # ⬅️ CAMBIADO: rango en vez de versión exacta
+langchain-text-splitters>=0.3.3,<0.4.0
 langsmith==0.2.7
 
-# --- EMBEDDINGS ---
-langchain-ollama==0.2.2
+# --- LLM PROVIDERS ---
+langchain-ollama==0.2.2  # Para Ollama
+google-generativeai==0.8.3  # Para Gemini (AÑADIDO)
+langchain-google-genai==2.0.8  # Integración LangChain-Gemini (AÑADIDO)
 
 # --- DOCUMENT PROCESSING ---
 pypdf==5.1.0
