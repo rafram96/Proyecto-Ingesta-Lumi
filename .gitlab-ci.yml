@@ -94,6 +94,9 @@ deploy:
   before_script:
     - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
   script:
+    - echo "=== Creando red Docker si no existe ==="
+    - docker network create rag_network || echo "Red rag_network ya existe"
+    
     - echo "=== Deteniendo contenedores antiguos ==="
     - docker stop $API_CONTAINER_NAME || true
     - docker rm $API_CONTAINER_NAME || true
