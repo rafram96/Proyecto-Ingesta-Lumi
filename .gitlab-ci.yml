@@ -97,46 +97,78 @@ deploy:
     - 'echo "=== Iniciando despliegue en la VPS ==="'
     - 'echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"'
 
-    # --- PASO 0: DIAGNÓSTICO Y LIMPIEZA PROACTIVA DEL PUERTO ---
-    - 'echo "=== Verificando y liberando el puerto 7001 ==="'
-    - |
-      CONTAINER_ID_ON_PORT=$(docker ps -q --filter "publish=7001")
-      if [ -n "$CONTAINER_ID_ON_PORT" ]; then
-        CONTAINER_NAME=$(docker inspect --format '{{.Name}}' $CONTAINER_ID_ON_PORT | sed 's/\///')
-        echo "Diagnóstico: El puerto 7001 está ocupado por el contenedor: $CONTAINER_NAME. Deteniendo y eliminando..."
-        docker stop $CONTAINER_NAME || true
-        docker rm $CONTAINER_NAME || true
-      else
-        echo "Diagnóstico: Puerto 7001 parece libre para Docker."
-      fi
+    # --- PASO 0: LIMPIEZA DE STACK ANTERIOR ---
+    - 'echo "=== Deteniendo stack anterior (si existe) ==="'
+    - 'docker compose -f docker-compose.production.yml --project-name rag-group3 down || true'
     
-    # --- Despliegue de Servicios (usando docker run en una línea) ---
-    - 'echo "Desplegando MinIO..."'
-    - 'docker pull minio/minio:latest'
-    - 'docker stop $MINIO_CONTAINER_NAME || true && docker rm $MINIO_CONTAINER_NAME || true'
-    - 'docker run -d --restart always --name $MINIO_CONTAINER_NAME -p 9000:9000 -p 9001:9001 -e "MINIO_ROOT_USER=$MINIO_ACCESS_KEY" -e "MINIO_ROOT_PASSWORD=$MINIO_SECRET_KEY" -v minio_data_prod:/data minio/minio:latest server /data --console-address ":9001"'
+    # --- PASO 1: CREAR ARCHIVO .env PARA PRODUCCIÓN ---
+    - 'echo "=== Creando archivo .env.production con variables de entorno ==="'
+    - |
+      cat > .env.production <<EOF
+      # Nombres de contenedores
+      API_CONTAINER_NAME=$API_CONTAINER_NAME
+      WORKER_CONTAINER_NAME=$WORKER_CONTAINER_NAME
+      MINIO_CONTAINER_NAME=$MINIO_CONTAINER_NAME
+      OLLAMA_CONTAINER_NAME=$OLLAMA_CONTAINER_NAME
 
-    - 'echo "Desplegando Ollama..."'
-    - 'docker pull ollama/ollama:latest'
-    - 'docker stop $OLLAMA_CONTAINER_NAME || true && docker rm $OLLAMA_CONTAINER_NAME || true'
-    - 'docker run -d --restart always --name $OLLAMA_CONTAINER_NAME -p 11434:11434 -v ollama_data_prod:/root/.ollama ollama/ollama:latest'
-    - 'echo "Ollama desplegado. Descargando modelos..."'
-    - sleep 15
-    - 'docker exec $OLLAMA_CONTAINER_NAME ollama pull llama3.2 || echo "Advertencia: Fallo al descargar llama3.2."'
-    - 'docker exec $OLLAMA_CONTAINER_NAME ollama pull nomic-embed-text || echo "Advertencia: Fallo al descargar nomic-embed-text."'
+      # Puertos
+      API_PORT=7001
+      MINIO_PORT=9000
+      MINIO_CONSOLE_PORT=9001
+      OLLAMA_PORT=11434
+      OLLAMA_PORT_INTERNAL=11434
 
-    - 'echo "Desplegando API..."'
-    - 'docker pull $API_IMAGE'
-    - 'docker stop $API_CONTAINER_NAME || true && docker rm $API_CONTAINER_NAME || true'
-    - 'docker run -d --restart always --name $API_CONTAINER_NAME -p 7001:7001 --add-host=ollama:127.0.0.1 --add-host=minio:127.0.0.1 -e DATABASE_URL="$DATABASE_URL" -e REDIS_URL="$REDIS_URL" -e API_PORT=7001 -e OLLAMA_URL="http://ollama:11434" -e MINIO_ENDPOINT="http://minio:9000" -e MINIO_ACCESS_KEY="$MINIO_ACCESS_KEY" -e MINIO_SECRET_KEY="$MINIO_SECRET_KEY" -e RAG_EMBEDDING_PROVIDER="nomic" $API_IMAGE'
+      # PostgreSQL (VPS Remoto - UTEC)
+      POSTGRES_HOST=$POSTGRES_HOST
+      POSTGRES_PORT=$POSTGRES_PORT
+      POSTGRES_DB=$POSTGRES_DB
+      POSTGRES_USER=$POSTGRES_USER
+      POSTGRES_PASSWORD=$POSTGRES_PASSWORD
+      POSTGRES_SCHEMA=$POSTGRES_SCHEMA
 
-    - 'echo "Desplegando Worker..."'
-    - 'docker pull $WORKER_IMAGE'
-    - 'docker stop $WORKER_CONTAINER_NAME || true && docker rm $WORKER_CONTAINER_NAME || true'
-    - 'docker run -d --restart always --name $WORKER_CONTAINER_NAME --add-host=ollama:127.0.0.1 --add-host=minio:127.0.0.1 -e DATABASE_URL="$DATABASE_URL" -e CELERY_BROKER_URL="$CELERY_BROKER_URL" -e CELERY_RESULT_BACKEND="$CELERY_RESULT_BACKEND" -e OLLAMA_URL="http://ollama:11434" -e MINIO_ENDPOINT="http://minio:9000" -e MINIO_ACCESS_KEY="$MINIO_ACCESS_KEY" -e MINIO_SECRET_KEY="$MINIO_SECRET_KEY" -e RAG_EMBEDDING_PROVIDER="nomic" $WORKER_IMAGE'
-      
-    - 'echo "=== Despliegue completado. Limpiando imágenes y mostrando contenedores activos... ==="'
+      # Redis (VPS Remoto - UTEC)
+      REDIS_HOST=$REDIS_HOST
+      REDIS_PORT=$REDIS_PORT
+
+      # MinIO (Local Docker)
+      MINIO_ENDPOINT=minio:9000
+      MINIO_ROOT_USER=$MINIO_ACCESS_KEY
+      MINIO_ROOT_PASSWORD=$MINIO_SECRET_KEY
+      MINIO_BUCKET_NAME=documentos-rag
+      MINIO_USE_SSL=false
+
+      # Ollama (Local Docker)
+      OLLAMA_HOST=ollama
+      OLLAMA_URL=http://ollama:11434
+
+      # Configuración RAG
+      RAG_EMBEDDING_MODEL=nomic-embed-text
+      RAG_LLM_MODEL=llama3.2:latest
+      RAG_EMBEDDING_PROVIDER=ollama
+      RAG_LLM_PROVIDER=ollama
+
+      # App
+      APP_ENV=production
+      LOG_LEVEL=INFO
+
+      # Imágenes Docker (de GitLab Registry)
+      CI_REGISTRY_IMAGE=$CI_REGISTRY_IMAGE
+      CI_COMMIT_SHORT_SHA=$CI_COMMIT_SHORT_SHA
+      EOF
+    
+    - 'echo "Archivo .env.production creado. Contenido:"'
+    - 'cat .env.production'
+    
+    # --- PASO 2: DESPLIEGUE CON DOCKER COMPOSE ---
+    - 'echo "=== Desplegando stack con Docker Compose ==="'
+    - 'docker compose -f docker-compose.production.yml --env-file .env.production --project-name rag-group3 pull'
+    - 'docker compose -f docker-compose.production.yml --env-file .env.production --project-name rag-group3 up -d'
+    
+    # --- PASO 3: LIMPIEZA Y ESTADO ---
+    - 'echo "=== Despliegue completado. Limpiando imágenes antiguas... ==="'
     - 'docker image prune -f --filter "until=24h"'
+    - 'echo "=== Estado de contenedores desplegados ==="'
+    - 'docker compose -f docker-compose.production.yml --project-name rag-group3 ps'
     - 'docker ps'
   rules:
     - if: $CI_COMMIT_BRANCH == "main"
@@ -154,8 +186,8 @@ verify:
   needs: ["deploy"] # Depende explícitamente de que 'deploy' termine
   script:
     - 'echo "=== Iniciando verificación post-despliegue ==="'
-    - 'echo "Esperando 30 segundos para que los servicios se inicien..."'
-    - sleep 30
+    - 'echo "Esperando 90 segundos para que los servicios se inicien..."'
+    - sleep 90
 
     # --- Verificación de la API ---
     - 'echo "--- Verificando API ($API_CONTAINER_NAME) ---"'
@@ -164,19 +196,19 @@ verify:
         echo "✅ Contenedor API está corriendo."
         echo "Realizando health check a http://localhost:7001/health..."
         HEALTH_CHECK_API="failure" # Inicializa como fallo
-        for i in {1..6}; do
+        for i in {1..10}; do
           if curl --fail --silent --show-error http://localhost:7001/health; then
             echo "✅ Health check de la API exitoso en el intento $i."
             HEALTH_CHECK_API="success"
             break
           fi
-          echo "Intento $i/6 fallido. Reintentando en 10 segundos..."
+          echo "Intento $i/10 fallido. Reintentando en 10 segundos..."
           sleep 10
         done
         if [ "$HEALTH_CHECK_API" != "success" ]; then
           echo "❌ ERROR: Health check de la API falló después de varios intentos."
-          echo "Mostrando logs del contenedor API:"
-          docker logs $API_CONTAINER_NAME
+          echo "Mostrando logs del contenedor API (últimas 100 líneas):"
+          docker logs $API_CONTAINER_NAME --tail 100
           exit 1
         fi
       else
@@ -188,7 +220,23 @@ verify:
 
     # --- Verificación de Otros Servicios ---
     - 'echo "--- Verificando estado de otros contenedores ---"'
-    - 'docker ps --filter "name=^/${WORKER_CONTAINER_NAME}$" --filter "status=running" || (echo "❌ ERROR: Worker no está corriendo" && exit 1)'
+    - |
+      if docker ps --filter "name=^/${WORKER_CONTAINER_NAME}$" --filter "status=running" | grep -q .; then
+        echo "✅ Contenedor Worker está corriendo."
+        echo "Verificando logs del Worker (últimas 50 líneas):"
+        docker logs $WORKER_CONTAINER_NAME --tail 50
+        echo "Verificando si Celery está listo..."
+        if docker logs $WORKER_CONTAINER_NAME --tail 50 | grep -q "celery@.*ready"; then
+          echo "✅ Worker Celery está listo."
+        else
+          echo "⚠️ ADVERTENCIA: Worker está corriendo pero Celery no reporta 'ready'. Revisa logs."
+        fi
+      else
+        echo "❌ ERROR: Worker no está corriendo."
+        echo "Mostrando logs del Worker (últimas 100 líneas):"
+        docker logs $WORKER_CONTAINER_NAME --tail 100 2>&1 || echo "No se pudieron obtener logs del Worker."
+        exit 1
+      fi
     - 'docker ps --filter "name=^/${MINIO_CONTAINER_NAME}$" --filter "status=running" || (echo "❌ ERROR: MinIO no está corriendo" && exit 1)'
     - 'docker ps --filter "name=^/${OLLAMA_CONTAINER_NAME}$" --filter "status=running" || (echo "❌ ERROR: Ollama no está corriendo" && exit 1)'
 
