@@ -135,12 +135,26 @@ El pipeline está optimizado para ejecutarse en ~15-20 minutos.
 
 ```bash
 # En el servidor VPS (vía GitLab Runner)
-docker compose -f docker-compose.production.yml --env-file .env.production --project-name rag-group3 up -d
+# Crear archivo .env.production con las variables necesarias
+docker compose --env-file .env.production --project-name rag-group3 up -d
 ```
+
+### Diferencias Desarrollo vs Producción
+
+El mismo archivo `docker-compose.yml` se usa para ambos entornos, controlado por variables de entorno:
+
+| Aspecto | Desarrollo (`.env.local.docker`) | Producción (`.env.production`) |
+|---------|----------------------------------|-------------------------------|
+| **Imágenes** | Build local (`image` vacío) | Registry (`$API_IMAGE`, `$WORKER_IMAGE`) |
+| **Volúmenes** | Código montado (`.:/app`) | Sin montaje (`/dev/null`) |
+| **Restart** | `no` (manual) | `unless-stopped` (automático) |
+| **Healthcheck** | Start period: 30s | Start period: 90s |
+| **Log Level** | `DEBUG` | `INFO` |
+| **Nombres** | Sufijo `_dev` | Sufijo `_group3` |
 
 ### Healthchecks en Producción
 
-El archivo `docker-compose.production.yml` incluye healthchecks para cada servicio:
+El archivo `docker-compose.yml` incluye healthchecks para cada servicio:
 
 - **Ollama**: Verifica `/api/tags` endpoint
 - **MinIO**: Verifica `/minio/health/live` endpoint
@@ -164,11 +178,11 @@ git clone <repo-url>
 cd rag-system
 
 # 2. Copiar y configurar variables de entorno
-cp .env.local.docker.example .env.local.docker
-# Editar .env.local.docker con tus credenciales
+cp .env.local.docker .env.local
+# Editar .env.local con tus credenciales (POSTGRES_PASSWORD)
 
 # 3. Iniciar servicios con Docker Compose
-docker compose up -d
+docker compose --env-file .env.local up -d
 
 # 4. Ver logs
 docker compose logs -f api
@@ -222,9 +236,9 @@ docker compose down
    docker logs rag_ollama_group3 | grep "ready"
    ```
 
-4. Verificar healthchecks:
+### Verificar healthchecks:
    ```bash
-   docker compose -f docker-compose.production.yml ps
+   docker compose ps
    ```
 
 ### Health check de API falla en el pipeline

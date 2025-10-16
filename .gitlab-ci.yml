@@ -97,78 +97,43 @@ deploy:
     - 'echo "=== Iniciando despliegue en la VPS ==="'
     - 'echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"'
 
-    # --- PASO 0: LIMPIEZA DE STACK ANTERIOR ---
-    - 'echo "=== Deteniendo stack anterior (si existe) ==="'
-    - 'docker compose -f docker-compose.production.yml --project-name rag-group3 down || true'
+    # --- PASO 0: LIMPIEZA DE CONTENEDORES ANTERIORES ---
+    - 'echo "=== Deteniendo contenedores anteriores ==="'
+    - 'docker stop $API_CONTAINER_NAME || true'
+    - 'docker stop $WORKER_CONTAINER_NAME || true'
+    - 'docker stop $MINIO_CONTAINER_NAME || true'
+    - 'docker stop $OLLAMA_CONTAINER_NAME || true'
+    - 'docker rm $API_CONTAINER_NAME || true'
+    - 'docker rm $WORKER_CONTAINER_NAME || true'
+    - 'docker rm $MINIO_CONTAINER_NAME || true'
+    - 'docker rm $OLLAMA_CONTAINER_NAME || true'
     
-    # --- PASO 1: CREAR ARCHIVO .env PARA PRODUCCIÓN ---
-    - 'echo "=== Creando archivo .env.production con variables de entorno ==="'
-    - |
-      cat > .env.production <<EOF
-      # Nombres de contenedores
-      API_CONTAINER_NAME=$API_CONTAINER_NAME
-      WORKER_CONTAINER_NAME=$WORKER_CONTAINER_NAME
-      MINIO_CONTAINER_NAME=$MINIO_CONTAINER_NAME
-      OLLAMA_CONTAINER_NAME=$OLLAMA_CONTAINER_NAME
-
-      # Puertos
-      API_PORT=7001
-      MINIO_PORT=9000
-      MINIO_CONSOLE_PORT=9001
-      OLLAMA_PORT=11434
-      OLLAMA_PORT_INTERNAL=11434
-
-      # PostgreSQL (VPS Remoto - UTEC)
-      POSTGRES_HOST=$POSTGRES_HOST
-      POSTGRES_PORT=$POSTGRES_PORT
-      POSTGRES_DB=$POSTGRES_DB
-      POSTGRES_USER=$POSTGRES_USER
-      POSTGRES_PASSWORD=$POSTGRES_PASSWORD
-      POSTGRES_SCHEMA=$POSTGRES_SCHEMA
-
-      # Redis (VPS Remoto - UTEC)
-      REDIS_HOST=$REDIS_HOST
-      REDIS_PORT=$REDIS_PORT
-
-      # MinIO (Local Docker)
-      MINIO_ENDPOINT=minio:9000
-      MINIO_ROOT_USER=$MINIO_ACCESS_KEY
-      MINIO_ROOT_PASSWORD=$MINIO_SECRET_KEY
-      MINIO_BUCKET_NAME=documentos-rag
-      MINIO_USE_SSL=false
-
-      # Ollama (Local Docker)
-      OLLAMA_HOST=ollama
-      OLLAMA_URL=http://ollama:11434
-
-      # Configuración RAG
-      RAG_EMBEDDING_MODEL=nomic-embed-text
-      RAG_LLM_MODEL=llama3.2:latest
-      RAG_EMBEDDING_PROVIDER=ollama
-      RAG_LLM_PROVIDER=ollama
-
-      # App
-      APP_ENV=production
-      LOG_LEVEL=INFO
-
-      # Imágenes Docker (de GitLab Registry)
-      CI_REGISTRY_IMAGE=$CI_REGISTRY_IMAGE
-      CI_COMMIT_SHORT_SHA=$CI_COMMIT_SHORT_SHA
-      EOF
+    # --- PASO 1: DESPLEGAR OLLAMA ---
+    - 'echo "=== Desplegando Ollama ==="'
+    - 'docker pull ollama/ollama:latest'
+    - 'docker run -d --name $OLLAMA_CONTAINER_NAME -p 11434:11434 -v ollama_data:/root/.ollama ollama/ollama:latest'
+    - 'sleep 10'
+    - 'docker exec $OLLAMA_CONTAINER_NAME ollama pull llama3.2:latest || true'
+    - 'docker exec $OLLAMA_CONTAINER_NAME ollama pull nomic-embed-text || true'
     
-    - 'echo "Archivo .env.production creado. Contenido:"'
-    - 'cat .env.production'
+    # --- PASO 2: DESPLEGAR MINIO ---
+    - 'echo "=== Desplegando MinIO ==="'
+    - 'docker pull minio/minio:latest'
+    - 'docker run -d --name $MINIO_CONTAINER_NAME -p 9000:9000 -p 9001:9001 -e MINIO_ROOT_USER=minioadmin -e MINIO_ROOT_PASSWORD=minioadmin -v minio_data:/data minio/minio:latest server /data --console-address ":9001"'
     
-    # --- PASO 2: DESPLIEGUE CON DOCKER COMPOSE ---
-    - 'echo "=== Desplegando stack con Docker Compose ==="'
-    - 'docker compose -f docker-compose.production.yml --env-file .env.production --project-name rag-group3 pull'
-    - 'docker compose -f docker-compose.production.yml --env-file .env.production --project-name rag-group3 up -d'
+    # --- PASO 3: DESPLEGAR API ---
+    - 'echo "=== Desplegando API ==="'
+    - 'docker pull $API_IMAGE'
+    - 'docker run -d --name $API_CONTAINER_NAME -p 7001:8000 --add-host=ollama:host-gateway --add-host=minio:host-gateway -e POSTGRES_HOST=$POSTGRES_HOST -e POSTGRES_PORT=$POSTGRES_PORT -e POSTGRES_DB=$POSTGRES_DB -e POSTGRES_USER=$POSTGRES_USER -e POSTGRES_PASSWORD=$POSTGRES_PASSWORD -e POSTGRES_SCHEMA=$POSTGRES_SCHEMA -e REDIS_HOST=$REDIS_HOST -e REDIS_PORT=$REDIS_PORT -e OLLAMA_URL=http://host.docker.internal:11434 -e MINIO_ENDPOINT=host.docker.internal:9000 $API_IMAGE'
     
-    # --- PASO 3: LIMPIEZA Y ESTADO ---
-    - 'echo "=== Despliegue completado. Limpiando imágenes antiguas... ==="'
+    # --- PASO 4: DESPLEGAR WORKER ---
+    - 'echo "=== Desplegando Worker ==="'
+    - 'docker pull $WORKER_IMAGE'
+    - 'docker run -d --name $WORKER_CONTAINER_NAME --add-host=ollama:host-gateway --add-host=minio:host-gateway -e POSTGRES_HOST=$POSTGRES_HOST -e POSTGRES_PORT=$POSTGRES_PORT -e POSTGRES_DB=$POSTGRES_DB -e POSTGRES_USER=$POSTGRES_USER -e POSTGRES_PASSWORD=$POSTGRES_PASSWORD -e POSTGRES_SCHEMA=$POSTGRES_SCHEMA -e REDIS_HOST=$REDIS_HOST -e REDIS_PORT=$REDIS_PORT -e OLLAMA_URL=http://host.docker.internal:11434 -e MINIO_ENDPOINT=host.docker.internal:9000 $WORKER_IMAGE'
+    
+    # --- PASO 5: LIMPIEZA ---
+    - 'echo "=== Limpieza y verificación ==="'
     - 'docker image prune -f --filter "until=24h"'
-    - 'echo "=== Estado de contenedores desplegados ==="'
-    - 'docker compose -f docker-compose.production.yml --project-name rag-group3 ps'
     - 'docker ps'
   rules:
     - if: $CI_COMMIT_BRANCH == "main"

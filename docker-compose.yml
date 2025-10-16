@@ -6,43 +6,60 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-      target: api_runner # Construye solo la etapa final de la API
+      target: api_runner
     ports:
-      - "7001:7001" # Puerto 7001 mapeado
+      - "7001:8000"
     volumes:
-      - .:/app # Monta el código local para hot-reloading
-    env_file:
-      - .env.local # Carga las variables de entorno
+      - .:/app
     environment:
-      - API_PORT=7001
-      - OLLAMA_URL=http://ollama:11434
-      - MINIO_ENDPOINT=minio:9000 # Conecta al servicio MinIO interno de Docker Compose
+      # PostgreSQL (VPS Remoto - UTEC)
+      POSTGRES_HOST: ${POSTGRES_HOST:-213.199.42.57}
+      POSTGRES_PORT: ${POSTGRES_PORT:-5432}
+      POSTGRES_DB: ${POSTGRES_DB:-utec_db}
+      POSTGRES_USER: ${POSTGRES_USER:-group3_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_SCHEMA: ${POSTGRES_SCHEMA:-group3_schema}
+      # Redis (VPS Remoto - UTEC)
+      REDIS_HOST: ${REDIS_HOST:-213.199.42.57}
+      REDIS_PORT: ${REDIS_PORT:-6379}
+      # Servicios locales
+      OLLAMA_URL: http://ollama:11434
+      MINIO_ENDPOINT: minio:9000
     depends_on:
       ollama:
         condition: service_healthy
       minio:
-        condition: service_started
+        condition: service_healthy
 
   # Servicio del Worker de Celery
   worker:
     build:
       context: .
       dockerfile: Dockerfile
-      target: worker_runner # Construye solo la etapa final del worker
+      target: worker_runner
     volumes:
-      - .:/app # Monta el código local
-    env_file:
-      - .env.local
+      - .:/app
     environment:
-      - OLLAMA_URL=http://ollama:11434
-      - MINIO_ENDPOINT=minio:9000
+      # PostgreSQL (VPS Remoto - UTEC)
+      POSTGRES_HOST: ${POSTGRES_HOST:-213.199.42.57}
+      POSTGRES_PORT: ${POSTGRES_PORT:-5432}
+      POSTGRES_DB: ${POSTGRES_DB:-utec_db}
+      POSTGRES_USER: ${POSTGRES_USER:-group3_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_SCHEMA: ${POSTGRES_SCHEMA:-group3_schema}
+      # Redis (VPS Remoto - UTEC)
+      REDIS_HOST: ${REDIS_HOST:-213.199.42.57}
+      REDIS_PORT: ${REDIS_PORT:-6379}
+      # Servicios locales
+      OLLAMA_URL: http://ollama:11434
+      MINIO_ENDPOINT: minio:9000
     depends_on:
       ollama:
         condition: service_healthy
       minio:
-        condition: service_started
+        condition: service_healthy
 
-  # Servicio de Ollama (Local para desarrollo con modelos pre-descargados)
+  # Servicio de Ollama
   ollama:
     image: ollama/ollama:latest
     ports:
@@ -55,36 +72,27 @@ services:
       timeout: 10s
       retries: 5
       start_period: 60s
-    entrypoint: ["/bin/sh", "-c"]
+    entrypoint: ["/bin/bash", "-c"]
     command:
       - |
+        set -e
         ollama serve &
-        
-        echo "⏳ Esperando a que Ollama esté listo..."
-        sleep 10
-        curl -f http://localhost:11434/api/tags
-        echo "📥 Descargando modelo LLM (llama3.2)..."
-        ollama pull llama3.2:latest || echo "⚠️  Modelo llama3.2 ya existe o falló descarga"
-        
-        echo "📥 Descargando modelo de embeddings (nomic-embed-text)..."
-        ollama pull nomic-embed-text || echo "⚠️  Modelo nomic-embed ya existe o falló descarga"
-        
-        echo "✅ Modelos listos. Ollama operativo."
-        
-        ollama list
-        
-        # Mantiene el proceso activo
+        until curl -f http://localhost:11434/api/tags >/dev/null 2>&1; do
+          sleep 2
+        done
+        ollama pull llama3.2:latest
+        ollama pull nomic-embed-text
         wait
 
   # Servicio de MinIO
   minio:
     image: minio/minio:latest
     ports:
-      - "9000:9000" # Puerto de la API
-      - "9001:9001" # Puerto de la consola web
+      - "9000:9000"
+      - "9001:9001"
     environment:
-      - MINIO_ROOT_USER=${MINIO_ACCESS_KEY}
-      - MINIO_ROOT_PASSWORD=${MINIO_SECRET_KEY}
+      - MINIO_ROOT_USER=minioadmin
+      - MINIO_ROOT_PASSWORD=minioadmin
     command: server /data --console-address ":9001"
     volumes:
       - minio_data:/data
@@ -93,6 +101,7 @@ services:
       interval: 30s
       timeout: 10s
       retries: 3
+      start_period: 20s
 
 volumes:
   ollama_data:
