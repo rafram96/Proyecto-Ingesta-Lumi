@@ -4,20 +4,20 @@ Preparing the "shell" executor
 00:00
 Using Shell (bash) executor...
 Preparing environment
-00:00
+00:01
 Running on vmi2825662...
 Getting source from Git repository
-00:06
-Gitaly correlation ID: 98f8112cf0df9f1f-IAD
+00:09
+Gitaly correlation ID: 98f82f7f94fd240f-IAD
 Fetching changes with git depth set to 20...
-Reinitialized existing Git repository in /root/builds/W2AuK5Knr/0/rolacriticas/rag-system/.git/
-Checking out 7f17a48f as detached HEAD (ref is main)...
+Reinitialized existing Git repository in /home/gitlab-runner/builds/W2AuK5Knr/1/rolacriticas/rag-system/.git/
+Checking out 07c4b831 as detached HEAD (ref is main)...
 Removing .cache/
 Skipping Git submodules setup
 Restoring cache
-01:10
+00:43
 Checking cache for main-python-protected...
-Runtime platform                                    arch=amd64 os=linux pid=1192700 revision=139a0ac0 version=18.4.0
+Runtime platform                                    arch=amd64 os=linux pid=1203273 revision=139a0ac0 version=18.4.0
 No URL provided, cache will not be downloaded from shared cache server. Instead a local version of cache will be extracted. 
 Successfully extracted cache
 Executing "step_script" stage of the job script
@@ -151,8 +151,8 @@ $ echo "✅ Verificación completada. Todos los servicios principales están cor
 Saving cache for successful job
 00:01
 Creating cache main-python-protected...
-Runtime platform                                    arch=amd64 os=linux pid=1194330 revision=139a0ac0 version=18.4.0
-.cache/pip/: found 4309 matching artifact files and directories 
+Runtime platform                                    arch=amd64 os=linux pid=1205110 revision=139a0ac0 version=18.4.0
+.cache/pip/: found 3927 matching artifact files and directories 
 Archive is up to date!                             
 Created cache
 Cleaning up project directory and file based variables
