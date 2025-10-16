@@ -2,10 +2,9 @@ stages:
   - build-test
   - docker-build
   - deploy
-  - verify # Mantenemos 'verify' como una etapa de validación post-despliegue
+  - verify
 
 variables:
-  # Nombres de las imágenes y contenedores
   API_IMAGE: "$CI_REGISTRY_IMAGE/api:latest"
   WORKER_IMAGE: "$CI_REGISTRY_IMAGE/worker:latest"
   API_CONTAINER_NAME: "grupo3-rag-api"
@@ -55,7 +54,6 @@ build-test:
     - develop
     - merge_requests
 
-
 # ==============================================================================
 # ETAPA 2: CONSTRUCCIÓN DE IMÁGENES DOCKER
 # ==============================================================================
@@ -83,9 +81,8 @@ docker-build:
     - main
     - develop
 
-
 # ==============================================================================
-# ETAPA 3: DESPLIEGUE EN LA VPS (CON DIAGNÓSTICO Y LIMPIEZA PREVIA)
+# ETAPA 3: DESPLIEGUE EN LA VPS (CON DEBUG AÑADIDO)
 # ==============================================================================
 deploy:
   stage: deploy
@@ -94,8 +91,26 @@ deploy:
   before_script:
     - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
   script:
+    # NUEVO: Debug de .env.local
+    - echo "=== [DEBUG] Verificando .env.local ==="
+    - grep OLLAMA_URL .env.local || echo "⚠️ OLLAMA_URL no encontrado"
+    - grep RAG_LLM_MODEL .env.local || echo "⚠️ RAG_LLM_MODEL no encontrado"
+    
+    # NUEVO: Ver contenedores Ollama
+    - echo "=== [DEBUG] Buscando contenedores Ollama ==="
+    - docker ps -a | grep ollama || echo "⚠️ No hay contenedores Ollama"
+    
     - echo "=== Creando red Docker si no existe ==="
     - docker network create rag_network || echo "Red rag_network ya existe"
+    
+    # NUEVO: Conectar Ollama y MinIO a la red
+    - echo "=== [FIX] Conectando servicios auxiliares a rag_network ==="
+    - docker network connect rag_network $OLLAMA_CONTAINER_NAME 2>/dev/null || echo "Ollama ya está en red o no existe"
+    - docker network connect rag_network $MINIO_CONTAINER_NAME 2>/dev/null || echo "MinIO ya está en red o no existe"
+    
+    # NUEVO: Ver qué hay en la red
+    - echo "=== [DEBUG] Contenedores en rag_network ==="
+    - docker network inspect rag_network --format '{{range .Containers}}{{.Name}} {{end}}' || echo "Error inspeccionando red"
     
     - echo "=== Deteniendo contenedores antiguos ==="
     - docker stop $API_CONTAINER_NAME || true
@@ -105,6 +120,15 @@ deploy:
     
     - echo "=== Desplegando API ==="
     - docker run -d --name $API_CONTAINER_NAME --network rag_network -p 7001:7001 --env-file .env.local --restart unless-stopped $API_IMAGE
+    
+    # NUEVO: Verificar variables en el contenedor
+    - echo "=== [DEBUG] Variables en contenedor API ==="
+    - docker exec $API_CONTAINER_NAME env | grep OLLAMA_URL || echo "❌ OLLAMA_URL no está en el contenedor"
+    - docker exec $API_CONTAINER_NAME env | grep RAG_LLM_MODEL || echo "❌ RAG_LLM_MODEL no está en el contenedor"
+    
+    # NUEVO: Probar resolución DNS
+    - echo "=== [DEBUG] Probando DNS desde API ==="
+    - docker exec $API_CONTAINER_NAME getent hosts grupo3-rag-ollama || echo "❌ No puede resolver grupo3-rag-ollama"
     
     - echo "=== Desplegando Worker ==="
     - docker run -d --name $WORKER_CONTAINER_NAME --network rag_network --env-file .env.local --restart unless-stopped $WORKER_IMAGE
@@ -116,13 +140,13 @@ deploy:
     - develop
 
 # ==============================================================================
-# ETAPA 4: VERIFICACIÓN POST-DESPLIEGUE (MEJOR IMPLEMENTADA)
+# ETAPA 4: VERIFICACIÓN POST-DESPLIEGUE
 # ==============================================================================
 verify:
   stage: verify
   tags:
     - rag-runner-group3
-  needs: ["deploy"] # Depende explícitamente de que 'deploy' termine
+  needs: ["deploy"]
   script:
     - 'echo "=== Iniciando verificación post-despliegue ==="'
     - 'echo "Esperando 90 segundos para que los servicios se inicien..."'
@@ -134,7 +158,7 @@ verify:
       if docker ps --filter "name=^/${API_CONTAINER_NAME}$" --filter "status=running" | grep -q .; then
         echo "✅ Contenedor API está corriendo."
         echo "Realizando health check a http://localhost:7001/health..."
-        HEALTH_CHECK_API="failure" # Inicializa como fallo
+        HEALTH_CHECK_API="failure"
         for i in {1..10}; do
           if curl --fail --silent --show-error http://localhost:7001/health; then
             echo "✅ Health check de la API exitoso en el intento $i."
