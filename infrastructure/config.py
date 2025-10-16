@@ -1,57 +1,61 @@
-import os
-from pydantic_settings import BaseSettings, SettingsConfigDict
-from pathlib import Path
-import yaml
-
-BASE_DIR = Path(__file__).resolve().parent.parent.parent
+from pydantic_settings import BaseSettings
+from typing import Optional
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(
-        env_file=".env.local", 
-        env_file_encoding="utf-8", 
-        extra="ignore" # Permite ignorar claves no definidas en Settings
-    )
-
-    APP_NAME: str = "Lumi RAG System"
-    DEBUG: bool = False
-    LOG_LEVEL: str = "INFO"
-
     # Database
-    DATABASE_URL: str = "postgresql+psycopg2://user:password@localhost:5432/lumi_db"
+    database_url: str
+    
+    # Redis
+    redis_url: str
+    celery_broker_url: str
+    celery_result_backend: str
+    
+    # MinIO
+    minio_endpoint: str = "grupo3-rag-minio:9000"
+    minio_access_key: str
+    minio_secret_key: str
+    minio_bucket_name: str = "rag-documents"
+    
+    # Ollama
+    ollama_url: str = "http://grupo3-rag-ollama:11434"
+    
+    # LLM
+    rag_llm_provider: str = "ollama"
+    rag_llm_model: str = "llama3.2:latest"
+    
+    # Embeddings
+    rag_embedding_provider: str = "ollama"
+    rag_embedding_model: str = "nomic-embed-text"
+    
+    # Tesseract
+    tesseract_lang: str = "spa"
+    
+    class Config:
+        env_file = ".env.local"
+        case_sensitive = False
 
-    # Redis (for Celery and cache)
-    REDIS_URL: str = "redis://localhost:6379/0"
-
-    # Gemini API
-    GEMINI_API_KEY: str = "your_gemini_api_key"
-    EMBEDDING_MODEL_NAME: str = "embedding-001"
-    LLM_MODEL_NAME: str = "gemini-pro"
-    EMBEDDING_DIMENSION: int = 768 # Ejemplo, verifica la dimensión de tu modelo Gemini
-
-    # Minio (Object Storage) - Asumo Minio por tu tree, pero podría ser S3/GCS
-    MINIO_URL: str = "http://localhost:9000"
-    MINIO_ACCESS_KEY: str = "minioadmin"
-    MINIO_SECRET_KEY: str = "minioadmin"
-    MINIO_BUCKET_NAME: str = "lumi-documents"
-    MINIO_SECURE: bool = False # Usar True si Minio usa HTTPS
-
-    # Chunking strategy
-    CHUNK_SIZE: int = 1000
-    CHUNK_OVERLAP: int = 100
-
-    # Puedes cargar configuraciones adicionales de config.yaml si es necesario
-    def load_yaml_config(self, file_path: Path):
-        with open(file_path, 'r') as f:
-            yaml_config = yaml.safe_load(f)
-            # Puedes usar setattr o pydantic_settings para mezclar
-            for key, value in yaml_config.items():
-                if hasattr(self, key.upper()):
-                    setattr(self, key.upper(), value)
-
-# Instancia de configuración
 settings = Settings()
 
-# Cargar config.yaml si existe
-config_yaml_path = BASE_DIR / "config.yaml"
-if config_yaml_path.exists():
-    settings.load_yaml_config(config_yaml_path)
+# ============================================================================
+# FACTORY FUNCTIONS
+# ============================================================================
+
+def get_llm_service():
+    """Factory para crear el servicio de LLM según configuración"""
+    provider = settings.rag_llm_provider.lower()
+    
+    if provider == "ollama":
+        from adapters.output.llm.ollama_llm_service import OllamaLLMService
+        return OllamaLLMService()
+    else:
+        raise ValueError(f"LLM provider no soportado: {provider}. Usa 'ollama'")
+
+def get_embedding_service():
+    """Factory para crear el servicio de embeddings según configuración"""
+    provider = settings.rag_embedding_provider.lower()
+    
+    if provider == "ollama":
+        from adapters.output.embeddings.ollama_embedding_service import OllamaEmbeddingService
+        return OllamaEmbeddingService()
+    else:
+        raise ValueError(f"Embedding provider no soportado: {provider}. Usa 'ollama'")
