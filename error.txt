@@ -4,24 +4,24 @@ Preparing the "shell" executor
 00:00
 Using Shell (bash) executor...
 Preparing environment
-00:01
+00:00
 Running on vmi2825662...
 Getting source from Git repository
-00:03
-Gitaly correlation ID: d38c90e1cb3c4fb89f522c55804daad4
+00:06
+Gitaly correlation ID: 98f8112cf0df9f1f-IAD
 Fetching changes with git depth set to 20...
-Reinitialized existing Git repository in /home/gitlab-runner/builds/W2AuK5Knr/0/rolacriticas/rag-system/.git/
-Checking out 2fef872a as detached HEAD (ref is main)...
+Reinitialized existing Git repository in /root/builds/W2AuK5Knr/0/rolacriticas/rag-system/.git/
+Checking out 7f17a48f as detached HEAD (ref is main)...
 Removing .cache/
 Skipping Git submodules setup
 Restoring cache
-00:29
+01:10
 Checking cache for main-python-protected...
-Runtime platform                                    arch=amd64 os=linux pid=1113547 revision=139a0ac0 version=18.4.0
+Runtime platform                                    arch=amd64 os=linux pid=1192700 revision=139a0ac0 version=18.4.0
 No URL provided, cache will not be downloaded from shared cache server. Instead a local version of cache will be extracted. 
 Successfully extracted cache
 Executing "step_script" stage of the job script
-01:30
+01:31
 $ echo "=== Iniciando verificación post-despliegue ==="
 === Iniciando verificación post-despliegue ===
 $ echo "Esperando 90 segundos para que los servicios se inicien..."
@@ -32,89 +32,127 @@ $ echo "--- Verificando API ($API_CONTAINER_NAME) ---"
 $ if docker ps --filter "name=^/${API_CONTAINER_NAME}$" --filter "status=running" | grep -q .; then # collapsed multi-line command
 ✅ Contenedor API está corriendo.
 Realizando health check a http://localhost:7001/health...
-{"status":"unhealthy","database":"connected","redis":"error: invalid username-password pair or user is disabled."}✅ Health check de la API exitoso en el intento 1.
+{"status":"healthy","database":"connected","redis":"connected"}✅ Health check de la API exitoso en el intento 1.
 $ echo "--- Verificando estado de otros contenedores ---"
 --- Verificando estado de otros contenedores ---
 $ if docker ps --filter "name=^/${WORKER_CONTAINER_NAME}$" --filter "status=running" | grep -q .; then # collapsed multi-line command
 ✅ Contenedor Worker está corriendo.
 Verificando logs del Worker (últimas 50 líneas):
-- ** ---------- .> results:     redis://group3:**@213.199.42.57:6379/1
-- *** --- * --- .> concurrency: 12 (prefork)
--- ******* ---- .> task events: OFF (enable -E to monitor tasks in this worker)
---- ***** ----- 
- -------------- [queues]
-                .> celery           exchange=celery(direct) key=celery
-                
-[tasks]
-[2025-10-16 04:59:52,525: WARNING/MainProcess] /opt/venv/lib/python3.12/site-packages/celery/worker/consumer/consumer.py:508: CPendingDeprecationWarning: The broker_connection_retry configuration setting will no longer determine
-whether broker connection retries are made during startup in Celery 6.0 and above.
-If you wish to retain the existing behavior for retrying connections on startup,
-you should set broker_connection_retry_on_startup to True.
-  warnings.warn(
-[2025-10-16 04:59:52,553: ERROR/MainProcess] consumer: Cannot connect to redis://group3:**@213.199.42.57:6379/1: invalid username-password pair or user is disabled..
-Trying again in 2.00 seconds... (1/100)
-[2025-10-16 04:59:54,557: ERROR/MainProcess] consumer: Cannot connect to redis://group3:**@213.199.42.57:6379/1: invalid username-password pair or user is disabled..
-Trying again in 4.00 seconds... (2/100)
-[2025-10-16 04:59:58,562: ERROR/MainProcess] consumer: Cannot connect to redis://group3:**@213.199.42.57:6379/1: invalid username-password pair or user is disabled..
-Trying again in 6.00 seconds... (3/100)
-[2025-10-16 05:00:04,569: ERROR/MainProcess] consumer: Cannot connect to redis://group3:**@213.199.42.57:6379/1: invalid username-password pair or user is disabled..
-Trying again in 8.00 seconds... (4/100)
-[2025-10-16 05:00:12,576: ERROR/MainProcess] consumer: Cannot connect to redis://group3:**@213.199.42.57:6379/1: invalid username-password pair or user is disabled..
-Trying again in 10.00 seconds... (5/100)
-[2025-10-16 05:00:22,599: ERROR/MainProcess] consumer: Cannot connect to redis://group3:**@213.199.42.57:6379/1: invalid username-password pair or user is disabled..
-Trying again in 12.00 seconds... (6/100)
-[2025-10-16 05:00:34,606: ERROR/MainProcess] consumer: Cannot connect to redis://group3:**@213.199.42.57:6379/1: invalid username-password pair or user is disabled..
-Trying again in 14.00 seconds... (7/100)
-[2025-10-16 05:00:48,621: ERROR/MainProcess] consumer: Cannot connect to redis://group3:**@213.199.42.57:6379/1: invalid username-password pair or user is disabled..
-Trying again in 16.00 seconds... (8/100)
-[2025-10-16 05:01:04,647: ERROR/MainProcess] consumer: Cannot connect to redis://group3:**@213.199.42.57:6379/1: invalid username-password pair or user is disabled..
-Trying again in 18.00 seconds... (9/100)
-[2025-10-16 05:01:22,655: ERROR/MainProcess] consumer: Cannot connect to redis://group3:**@213.199.42.57:6379/1: invalid username-password pair or user is disabled..
-Trying again in 20.00 seconds... (10/100)
-[2025-10-16 05:01:42,704: ERROR/MainProcess] consumer: Cannot connect to redis://group3:**@213.199.42.57:6379/1: invalid username-password pair or user is disabled..
-Trying again in 22.00 seconds... (11/100)
+    step.start(parent)
+  File "/opt/venv/lib/python3.12/site-packages/celery/worker/consumer/connection.py", line 21, in start
+    c.connection = c.connect()
+                   ^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/celery/worker/consumer/consumer.py", line 472, in connect
+    conn.transport.register_with_event_loop(conn.connection, self.hub)
+  File "/opt/venv/lib/python3.12/site-packages/kombu/transport/redis.py", line 1325, in register_with_event_loop
+    cycle.on_poll_init(loop.poller)
+  File "/opt/venv/lib/python3.12/site-packages/kombu/transport/redis.py", line 553, in on_poll_init
+    return channel.qos.restore_visible(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/kombu/transport/redis.py", line 414, in restore_visible
+    with Mutex(client, self.unacked_mutex_key,
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/kombu/transport/redis.py", line 170, in Mutex
+    lock_acquired = lock.acquire(blocking=False)
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/redis/lock.py", line 210, in acquire
+    if self.do_acquire(token):
+       ^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/redis/lock.py", line 226, in do_acquire
+    if self.redis.set(self.name, token, nx=True, px=timeout):
+       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/redis/commands/core.py", line 2335, in set
+    return self.execute_command("SET", *pieces, **options)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/redis/client.py", line 559, in execute_command
+    return self._execute_command(*args, **options)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/redis/client.py", line 567, in _execute_command
+    return conn.retry.call_with_retry(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/redis/retry.py", line 62, in call_with_retry
+    return do()
+           ^^^^
+  File "/opt/venv/lib/python3.12/site-packages/redis/client.py", line 568, in <lambda>
+    lambda: self._send_command_parse_response(
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/redis/client.py", line 542, in _send_command_parse_response
+    return self.parse_response(conn, command_name, **options)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/redis/client.py", line 584, in parse_response
+    response = connection.read_response()
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/redis/connection.py", line 616, in read_response
+    raise response
+redis.exceptions.NoPermissionError: No permissions to access a key
 Verificando si Celery está listo...
-[2025-10-16 04:59:52,525: WARNING/MainProcess] /opt/venv/lib/python3.12/site-packages/celery/worker/consumer/consumer.py:508: CPendingDeprecationWarning: The broker_connection_retry configuration setting will no longer determine
-whether broker connection retries are made during startup in Celery 6.0 and above.
-If you wish to retain the existing behavior for retrying connections on startup,
-you should set broker_connection_retry_on_startup to True.
-  warnings.warn(
-[2025-10-16 04:59:52,553: ERROR/MainProcess] consumer: Cannot connect to redis://group3:**@213.199.42.57:6379/1: invalid username-password pair or user is disabled..
-Trying again in 2.00 seconds... (1/100)
-[2025-10-16 04:59:54,557: ERROR/MainProcess] consumer: Cannot connect to redis://group3:**@213.199.42.57:6379/1: invalid username-password pair or user is disabled..
-Trying again in 4.00 seconds... (2/100)
-[2025-10-16 04:59:58,562: ERROR/MainProcess] consumer: Cannot connect to redis://group3:**@213.199.42.57:6379/1: invalid username-password pair or user is disabled..
-Trying again in 6.00 seconds... (3/100)
-[2025-10-16 05:00:04,569: ERROR/MainProcess] consumer: Cannot connect to redis://group3:**@213.199.42.57:6379/1: invalid username-password pair or user is disabled..
-Trying again in 8.00 seconds... (4/100)
-[2025-10-16 05:00:12,576: ERROR/MainProcess] consumer: Cannot connect to redis://group3:**@213.199.42.57:6379/1: invalid username-password pair or user is disabled..
-Trying again in 10.00 seconds... (5/100)
-[2025-10-16 05:00:22,599: ERROR/MainProcess] consumer: Cannot connect to redis://group3:**@213.199.42.57:6379/1: invalid username-password pair or user is disabled..
-Trying again in 12.00 seconds... (6/100)
-[2025-10-16 05:00:34,606: ERROR/MainProcess] consumer: Cannot connect to redis://group3:**@213.199.42.57:6379/1: invalid username-password pair or user is disabled..
-Trying again in 14.00 seconds... (7/100)
-[2025-10-16 05:00:48,621: ERROR/MainProcess] consumer: Cannot connect to redis://group3:**@213.199.42.57:6379/1: invalid username-password pair or user is disabled..
-Trying again in 16.00 seconds... (8/100)
-[2025-10-16 05:01:04,647: ERROR/MainProcess] consumer: Cannot connect to redis://group3:**@213.199.42.57:6379/1: invalid username-password pair or user is disabled..
-Trying again in 18.00 seconds... (9/100)
-[2025-10-16 05:01:22,655: ERROR/MainProcess] consumer: Cannot connect to redis://group3:**@213.199.42.57:6379/1: invalid username-password pair or user is disabled..
-Trying again in 20.00 seconds... (10/100)
-[2025-10-16 05:01:42,704: ERROR/MainProcess] consumer: Cannot connect to redis://group3:**@213.199.42.57:6379/1: invalid username-password pair or user is disabled..
-Trying again in 22.00 seconds... (11/100)
+    step.start(parent)
+  File "/opt/venv/lib/python3.12/site-packages/celery/worker/consumer/connection.py", line 21, in start
+    c.connection = c.connect()
+                   ^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/celery/worker/consumer/consumer.py", line 472, in connect
+    conn.transport.register_with_event_loop(conn.connection, self.hub)
+  File "/opt/venv/lib/python3.12/site-packages/kombu/transport/redis.py", line 1325, in register_with_event_loop
+    cycle.on_poll_init(loop.poller)
+  File "/opt/venv/lib/python3.12/site-packages/kombu/transport/redis.py", line 553, in on_poll_init
+    return channel.qos.restore_visible(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/kombu/transport/redis.py", line 414, in restore_visible
+    with Mutex(client, self.unacked_mutex_key,
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/kombu/transport/redis.py", line 170, in Mutex
+    lock_acquired = lock.acquire(blocking=False)
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/redis/lock.py", line 210, in acquire
+    if self.do_acquire(token):
+       ^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/redis/lock.py", line 226, in do_acquire
+    if self.redis.set(self.name, token, nx=True, px=timeout):
+       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/redis/commands/core.py", line 2335, in set
+    return self.execute_command("SET", *pieces, **options)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/redis/client.py", line 559, in execute_command
+    return self._execute_command(*args, **options)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/redis/client.py", line 567, in _execute_command
+    return conn.retry.call_with_retry(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/redis/retry.py", line 62, in call_with_retry
+    return do()
+           ^^^^
+  File "/opt/venv/lib/python3.12/site-packages/redis/client.py", line 568, in <lambda>
+    lambda: self._send_command_parse_response(
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/redis/client.py", line 542, in _send_command_parse_response
+    return self.parse_response(conn, command_name, **options)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/redis/client.py", line 584, in parse_response
+    response = connection.read_response()
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/redis/connection.py", line 616, in read_response
+    raise response
+redis.exceptions.NoPermissionError: No permissions to access a key
 ⚠️ ADVERTENCIA: Worker está corriendo pero Celery no reporta 'ready'. Revisa logs.
 $ docker ps --filter "name=^/${MINIO_CONTAINER_NAME}$" --filter "status=running" || (echo "❌ ERROR: MinIO no está corriendo" && exit 1)
-CONTAINER ID   IMAGE                COMMAND                  CREATED       STATUS       PORTS                                                             NAMES
-c49851f2d0dd   minio/minio:latest   "/usr/bin/docker-ent…"   3 hours ago   Up 3 hours   0.0.0.0:9000-9001->9000-9001/tcp, [::]:9000-9001->9000-9001/tcp   grupo3-rag-minio
+CONTAINER ID   IMAGE                COMMAND                  CREATED        STATUS        PORTS                                                             NAMES
+c49851f2d0dd   minio/minio:latest   "/usr/bin/docker-ent…"   12 hours ago   Up 12 hours   0.0.0.0:9000-9001->9000-9001/tcp, [::]:9000-9001->9000-9001/tcp   grupo3-rag-minio
 $ docker ps --filter "name=^/${OLLAMA_CONTAINER_NAME}$" --filter "status=running" || (echo "❌ ERROR: Ollama no está corriendo" && exit 1)
-CONTAINER ID   IMAGE                  COMMAND               CREATED       STATUS       PORTS                                             NAMES
-da7810c1e1e0   ollama/ollama:latest   "/bin/ollama serve"   3 hours ago   Up 3 hours   0.0.0.0:11434->11434/tcp, [::]:11434->11434/tcp   grupo3-rag-ollama
+CONTAINER ID   IMAGE                  COMMAND               CREATED        STATUS        PORTS                                             NAMES
+da7810c1e1e0   ollama/ollama:latest   "/bin/ollama serve"   12 hours ago   Up 12 hours   0.0.0.0:11434->11434/tcp, [::]:11434->11434/tcp   grupo3-rag-ollama
 $ echo "✅ Verificación completada. Todos los servicios principales están corriendo."
 ✅ Verificación completada. Todos los servicios principales están corriendo.
 Saving cache for successful job
 00:01
 Creating cache main-python-protected...
-Runtime platform                                    arch=amd64 os=linux pid=1113980 revision=139a0ac0 version=18.4.0
-.cache/pip/: found 3927 matching artifact files and directories 
+Runtime platform                                    arch=amd64 os=linux pid=1194330 revision=139a0ac0 version=18.4.0
+.cache/pip/: found 4309 matching artifact files and directories 
 Archive is up to date!                             
 Created cache
 Cleaning up project directory and file based variables
