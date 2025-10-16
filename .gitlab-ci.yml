@@ -32,33 +32,12 @@ build-test:
     policy: pull-push
   before_script:
     - export PIP_CACHE_DIR="$CI_PROJECT_DIR/.cache/pip"
-  cache:
-    key: "$CI_COMMIT_REF_SLUG-python"
-    paths:
-      - .cache/pip
-    policy: pull-push
-  before_script:
-    - export PIP_CACHE_DIR="$CI_PROJECT_DIR/.cache/pip"
   script:
-    - echo "=== Instalando dependencias Python ==="
-    - python3 -m venv venv
-    - source venv/bin/activate
     - echo "=== Instalando dependencias Python ==="
     - python3 -m venv venv
     - source venv/bin/activate
     - pip install --upgrade pip
     - pip install -r requirements.txt
-    
-    - echo "=== Ejecutando pruebas ==="
-    - pytest tests/ --junitxml=report.xml --cov=. --cov-report=xml --cov-report=term
-  artifacts:
-    when: always
-    reports:
-      junit: report.xml
-      coverage_report:
-        coverage_format: cobertura
-        path: coverage.xml
-    expire_in: 1 week
     
     - echo "=== Ejecutando pruebas ==="
     - pytest tests/ --junitxml=report.xml --cov=. --cov-report=xml --cov-report=term
@@ -78,9 +57,6 @@ build-test:
 # ==============================================================================
 # ETAPA 2: CONSTRUCCIÓN DE IMÁGENES DOCKER
 # ==============================================================================
-# ==============================================================================
-# ETAPA 2: CONSTRUCCIÓN DE IMÁGENES DOCKER
-# ==============================================================================
 docker-build:
   stage: docker-build
   tags:
@@ -88,11 +64,7 @@ docker-build:
   before_script:
     - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
     - export DOCKER_BUILDKIT=1
-    - export DOCKER_BUILDKIT=1
   script:
-    - echo "=== Construyendo imágenes Docker ==="
-    
-    # API
     - echo "=== Construyendo imágenes Docker ==="
     
     # API
@@ -100,16 +72,8 @@ docker-build:
     - docker push $API_IMAGE
     
     # Worker
-    - docker push $API_IMAGE
-    
-    # Worker
     - docker build --target worker_runner -t $WORKER_IMAGE .
-    - echo "=== Subiendo imágenes al registry ==="
-    - docker push $API_IMAGE
     - docker push $WORKER_IMAGE
-    
-    - echo "✅ Imágenes construidas"
-  timeout: 30m
     
     - echo "✅ Imágenes construidas"
   timeout: 30m
@@ -155,15 +119,7 @@ deploy:
     - docker rm $WORKER_CONTAINER_NAME || true
     
     - echo "=== Desplegando API ==="
-    - echo "=== Deteniendo contenedores antiguos ==="
-    - docker stop $API_CONTAINER_NAME || true
-    - docker rm $API_CONTAINER_NAME || true
-    - docker stop $WORKER_CONTAINER_NAME || true
-    - docker rm $WORKER_CONTAINER_NAME || true
-    
-    - echo "=== Desplegando API ==="
     - docker run -d --name $API_CONTAINER_NAME --network rag_network -p 7001:7001 --env-file .env.local --restart unless-stopped $API_IMAGE
-    - echo "✅ API desplegada"
     
     # NUEVO: Verificar variables en el contenedor
     - echo "=== [DEBUG] Variables en contenedor API ==="
@@ -175,11 +131,7 @@ deploy:
     - docker exec $API_CONTAINER_NAME getent hosts grupo3-rag-ollama || echo "❌ No puede resolver grupo3-rag-ollama"
     
     - echo "=== Desplegando Worker ==="
-    - echo "=== Desplegando Worker ==="
     - docker run -d --name $WORKER_CONTAINER_NAME --network rag_network --env-file .env.local --restart unless-stopped $WORKER_IMAGE
-    
-    - echo "✅ Despliegue completado"
-    - docker ps
     
     - echo "✅ Despliegue completado"
     - docker ps
@@ -198,12 +150,7 @@ verify:
   script:
     - 'echo "=== Iniciando verificación post-despliegue ==="'
     - 'echo "Esperando 90 segundos para que los servicios se inicien..."'
-    - 'echo "=== Iniciando verificación post-despliegue ==="'
-    - 'echo "Esperando 90 segundos para que los servicios se inicien..."'
     - sleep 90
-
-    # --- Verificación de la API ---
-    - 'echo "--- Verificando API ($API_CONTAINER_NAME) ---"'
 
     # --- Verificación de la API ---
     - 'echo "--- Verificando API ($API_CONTAINER_NAME) ---"'
@@ -216,21 +163,11 @@ verify:
           if curl --fail --silent --show-error http://localhost:7001/health; then
             echo "✅ Health check de la API exitoso en el intento $i."
             HEALTH_CHECK_API="success"
-          if curl --fail --silent --show-error http://localhost:7001/health; then
-            echo "✅ Health check de la API exitoso en el intento $i."
-            HEALTH_CHECK_API="success"
             break
           fi
           echo "Intento $i/10 fallido. Reintentando en 10 segundos..."
           sleep 10
-          fi
-          echo "Intento $i/10 fallido. Reintentando en 10 segundos..."
-          sleep 10
         done
-        if [ "$HEALTH_CHECK_API" != "success" ]; then
-          echo "❌ ERROR: Health check de la API falló después de varios intentos."
-          echo "Mostrando logs del contenedor API (últimas 100 líneas):"
-          docker logs $API_CONTAINER_NAME --tail 100
         if [ "$HEALTH_CHECK_API" != "success" ]; then
           echo "❌ ERROR: Health check de la API falló después de varios intentos."
           echo "Mostrando logs del contenedor API (últimas 100 líneas):"
@@ -240,15 +177,9 @@ verify:
       else
         echo "❌ ERROR: El contenedor API ($API_CONTAINER_NAME) no está corriendo."
         echo "Mostrando estado de todos los contenedores:"
-        echo "❌ ERROR: El contenedor API ($API_CONTAINER_NAME) no está corriendo."
-        echo "Mostrando estado de todos los contenedores:"
         docker ps -a
-        docker logs $API_CONTAINER_NAME --tail 100
         exit 1
       fi
-
-    # --- Verificación de Otros Servicios ---
-    - 'echo "--- Verificando estado de otros contenedores ---"'
 
     # --- Verificación de Otros Servicios ---
     - 'echo "--- Verificando estado de otros contenedores ---"'
@@ -256,30 +187,7 @@ verify:
       if docker ps --filter "name=^/${WORKER_CONTAINER_NAME}$" --filter "status=running" | grep -q .; then
         echo "✅ Contenedor Worker está corriendo."
         echo "Verificando logs del Worker (últimas 50 líneas):"
-        echo "✅ Contenedor Worker está corriendo."
-        echo "Verificando logs del Worker (últimas 50 líneas):"
         docker logs $WORKER_CONTAINER_NAME --tail 50
-        echo "Verificando si Celery está listo..."
-        if docker logs $WORKER_CONTAINER_NAME --tail 50 | grep -q "celery@.*ready"; then
-          echo "✅ Worker Celery está listo."
-        else
-          echo "⚠️ ADVERTENCIA: Worker está corriendo pero Celery no reporta 'ready'. Revisa logs."
-        fi
-      else
-        echo "❌ ERROR: Worker no está corriendo."
-        echo "Mostrando logs del Worker (últimas 100 líneas):"
-        docker logs $WORKER_CONTAINER_NAME --tail 100 2>&1 || echo "No se pudieron obtener logs del Worker."
-        exit 1
-      fi
-    - 'docker ps --filter "name=^/${MINIO_CONTAINER_NAME}$" --filter "status=running" || (echo "❌ ERROR: MinIO no está corriendo" && exit 1)'
-    - 'docker ps --filter "name=^/${OLLAMA_CONTAINER_NAME}$" --filter "status=running" || (echo "❌ ERROR: Ollama no está corriendo" && exit 1)'
-
-    - 'echo "✅ Verificación completada. Todos los servicios principales están corriendo."'
-  rules:
-    - if: $CI_COMMIT_BRANCH == "main"
-      when: on_success
-    - if: $CI_COMMIT_BRANCH == "develop"
-      when: on_success
         echo "Verificando si Celery está listo..."
         if docker logs $WORKER_CONTAINER_NAME --tail 50 | grep -q "celery@.*ready"; then
           echo "✅ Worker Celery está listo."
