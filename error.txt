@@ -7,62 +7,113 @@ Preparing environment
 00:00
 Running on vmi2825662...
 Getting source from Git repository
-00:05
-Gitaly correlation ID: d3fd1176f6a347e397a2a29bfaef2ce5
+00:04
+Gitaly correlation ID: 053f2368c56a4771b441d0eab357db85
 Fetching changes with git depth set to 20...
 Reinitialized existing Git repository in /home/gitlab-runner/builds/W2AuK5Knr/0/rolacriticas/rag-system/.git/
-Checking out 43e36b75 as detached HEAD (ref is main)...
+Checking out 91e4690e as detached HEAD (ref is main)...
 Removing .cache/
 Skipping Git submodules setup
 Restoring cache
-01:16
+01:06
 Checking cache for main-python-protected...
-Runtime platform                                    arch=amd64 os=linux pid=995895 revision=139a0ac0 version=18.4.0
+Runtime platform                                    arch=amd64 os=linux pid=1042420 revision=139a0ac0 version=18.4.0
 No URL provided, cache will not be downloaded from shared cache server. Instead a local version of cache will be extracted. 
 Successfully extracted cache
 Executing "step_script" stage of the job script
-00:31
+03:11
 $ echo "=== Iniciando verificación post-despliegue ==="
 === Iniciando verificación post-despliegue ===
-$ echo "Esperando 30 segundos para que los servicios se inicien..."
-Esperando 30 segundos para que los servicios se inicien...
-$ sleep 30
+$ echo "Esperando 90 segundos para que los servicios se inicien..."
+Esperando 90 segundos para que los servicios se inicien...
+$ sleep 90
 $ echo "--- Verificando API ($API_CONTAINER_NAME) ---"
 --- Verificando API (grupo3-rag-api) ---
 $ if docker ps --filter "name=^/${API_CONTAINER_NAME}$" --filter "status=running" | grep -q .; then # collapsed multi-line command
-❌ ERROR: El contenedor API (grupo3-rag-api) no está corriendo.
-Mostrando estado de todos los contenedores:
-CONTAINER ID   IMAGE                                                                  COMMAND                  CREATED             STATUS                          PORTS                                                                            NAMES
-89e11847ce18   registry.gitlab.com/rolacriticas/rag-system/worker:latest              "celery -A infrastru…"   2 minutes ago       Restarting (2) 29 seconds ago                                                                                    grupo3-rag-worker
-8d1ba55f76c3   registry.gitlab.com/rolacriticas/rag-system/api:latest                 "uvicorn infrastruct…"   2 minutes ago       Up 9 seconds                    0.0.0.0:7001->7001/tcp, [::]:7001->7001/tcp                                      grupo3-rag-api
-89c7c863e252   ollama/ollama:latest                                                   "/bin/ollama serve"      2 minutes ago       Up 2 minutes                    0.0.0.0:11434->11434/tcp, [::]:11434->11434/tcp                                  grupo3-rag-ollama
-190cc998793e   minio/minio:latest                                                     "/usr/bin/docker-ent…"   2 minutes ago       Up 2 minutes                    0.0.0.0:9000-9001->9000-9001/tcp, [::]:9000-9001->9000-9001/tcp                  grupo3-rag-minio
-21beaff5d820   registry.gitlab.com/atento-tech-waha/atento.web-service:latest         "dotnet atento.web-s…"   About an hour ago   Up About an hour                0.0.0.0:8084->8084/tcp, [::]:8084->8084/tcp                                      atento-web-service
-8b337a3a772b   registry.gitlab.com/grupo-atento/fe-acelerador_de_aprendizaje:latest   "docker-entrypoint.s…"   5 hours ago         Up 5 hours                      0.0.0.0:5002->5002/tcp, [::]:5002->5002/tcp                                      grupo5-frontend
-a2b59aca3f40   registry.gitlab.com/norandino/norandino/productos:latest               "java -jar app.jar"      29 hours ago        Exited (1) 29 hours ago                                                                                          productos-backend-grupo8
-745e40751ef3   registry.gitlab.com/norandino/norandino/usuarios:latest                "java -jar app.jar"      29 hours ago        Up 29 hours (unhealthy)         0.0.0.0:8032->8031/tcp, [::]:8032->8031/tcp                                      usuarios-backend-grupo8
-bbba48c1495c   registry.gitlab.com/grupo-atento/sa_acelerador_de_aprendizaje:latest   "uvicorn src.app.mai…"   36 hours ago        Up 36 hours                     0.0.0.0:5001->5001/tcp, [::]:5001->5001/tcp                                      grupo5-ms-users
-c2f7b36c04c3   registry.gitlab.com/ties-group/tutorai-frontend:latest                 "docker-entrypoint.s…"   3 days ago          Up 3 days                       0.0.0.0:8082->1002/tcp, [::]:8082->1002/tcp                                      grupo1-frontend
-366210187e63   f3a07cc0bcf6                                                           "docker-entrypoint.s…"   3 days ago          Exited (1) 3 days ago                                                                                            grupo1-tutorai-frontend
-f18355ebdbc3   acb1b901a27b                                                           "java -jar app.jar"      8 days ago          Created                                                                                                          usuarios-backend
-3b1d8c6fd805   2fc1b696d618                                                           "java -jar app.jar"      8 days ago          Created                                                                                                          productos-backend
-e4fd876b5198   registry.gitlab.com/marcomadridg27/fe-tutorai:latest                   "docker-entrypoint.s…"   9 days ago          Up 9 days                       0.0.0.0:7006->3000/tcp, [::]:7006->3000/tcp                                      tutorai-frontend
-d77c4669adc5   registry.gitlab.com/tutor_ai_back_group/back_tutor_ai_project:latest   "java -Djava.securit…"   9 days ago          Exited (143) 3 days ago                                                                                          tutorai-backend
-99df6aa5ae61   registry.gitlab.com/rolacriticas/frontend:latest                       "/docker-entrypoint.…"   9 days ago          Up 9 days                       0.0.0.0:7003->80/tcp, [::]:7003->80/tcp                                          grupo3-frontend
-cb172a90aa2a   registry.gitlab.com/jerimy2021/demo-frontend:latest                    "/docker-entrypoint.…"   9 days ago          Up 9 days                       0.0.0.0:7000->80/tcp, [::]:7000->80/tcp                                          demo-frontend
-2a044a23d61f   registry.gitlab.com/rolacriticas/backend:latest                        "uvicorn main:app --…"   9 days ago          Up 9 days                       0.0.0.0:7002->7002/tcp, [::]:7002->7002/tcp                                      grupo3-backend
-18ea7d94113c   xlrl/mantisbt:latest                                                   "/bin/sh -c /usr/loc…"   11 days ago         Up 34 hours                     0.0.0.0:8083->80/tcp, [::]:8083->80/tcp                                          mantis-web
-d1deabbebd0b   mariadb:latest                                                         "docker-entrypoint.s…"   11 days ago         Up 11 days                      0.0.0.0:3307->3306/tcp, [::]:3307->3306/tcp                                      mantis-mysql
-c6528103d7a6   registry.gitlab.com/ties-group/tutorai-backend:latest                  "java -jar app.jar"      13 days ago         Up 13 days (healthy)            0.0.0.0:8081->8081/tcp, [::]:8081->8081/tcp                                      grupo1-backend
-20677280389f   registry.gitlab.com/jerimy2021/demo-backend:latest                     "java -jar app.jar"      2 weeks ago         Up 2 weeks (healthy)            0.0.0.0:8080->8080/tcp, [::]:8080->8080/tcp                                      demo-backend
-2fb7bf610bce   cassandra:4.1                                                          "docker-entrypoint.s…"   2 weeks ago         Up 2 weeks                      7000-7001/tcp, 7199/tcp, 9042/tcp, 9160/tcp                                      cassandra-node3
-5001f3c3aa1b   cassandra:4.1                                                          "docker-entrypoint.s…"   2 weeks ago         Up 2 weeks                      7000-7001/tcp, 7199/tcp, 9042/tcp, 9160/tcp                                      cassandra-node2
-2940aa13de44   mysql:8                                                                "docker-entrypoint.s…"   2 weeks ago         Up 2 weeks                      0.0.0.0:3306->3306/tcp, [::]:3306->3306/tcp, 33060/tcp                           mysql
-b7c75d2f24f5   postgres:16                                                            "docker-entrypoint.s…"   2 weeks ago         Up 11 days                      0.0.0.0:5432->5432/tcp, [::]:5432->5432/tcp                                      postgres
-498820bec0b4   cassandra:4.1                                                          "docker-entrypoint.s…"   2 weeks ago         Up 2 weeks                      7000-7001/tcp, 7199/tcp, 9160/tcp, 0.0.0.0:9042->9042/tcp, [::]:9042->9042/tcp   cassandra-node1
-ac9909342c24   redis:latest                                                           "docker-entrypoint.s…"   2 weeks ago         Up 2 weeks                      0.0.0.0:6379->6379/tcp, [::]:6379->6379/tcp                                      redis
-d745317d8b7c   mcr.microsoft.com/mssql/server:2022-latest                             "/opt/mssql/bin/laun…"   2 weeks ago         Up 2 weeks                      0.0.0.0:1433->1433/tcp, [::]:1433->1433/tcp                                      sqlserver
-ee474581157f   mongo:7                                                                "docker-entrypoint.s…"   2 weeks ago         Up 2 weeks                      0.0.0.0:27017->27017/tcp, [::]:27017->27017/tcp                                  mongo
+✅ Contenedor API está corriendo.
+Realizando health check a http://localhost:7001/health...
+curl: (7) Failed to connect to localhost port 7001 after 2 ms: Couldn't connect to server
+Intento 1/10 fallido. Reintentando en 10 segundos...
+curl: (7) Failed to connect to localhost port 7001 after 0 ms: Couldn't connect to server
+Intento 2/10 fallido. Reintentando en 10 segundos...
+curl: (7) Failed to connect to localhost port 7001 after 0 ms: Couldn't connect to server
+Intento 3/10 fallido. Reintentando en 10 segundos...
+curl: (7) Failed to connect to localhost port 7001 after 0 ms: Couldn't connect to server
+Intento 4/10 fallido. Reintentando en 10 segundos...
+curl: (7) Failed to connect to localhost port 7001 after 0 ms: Couldn't connect to server
+Intento 5/10 fallido. Reintentando en 10 segundos...
+curl: (7) Failed to connect to localhost port 7001 after 0 ms: Couldn't connect to server
+Intento 6/10 fallido. Reintentando en 10 segundos...
+curl: (7) Failed to connect to localhost port 7001 after 1 ms: Couldn't connect to server
+Intento 7/10 fallido. Reintentando en 10 segundos...
+curl: (7) Failed to connect to localhost port 7001 after 0 ms: Couldn't connect to server
+Intento 8/10 fallido. Reintentando en 10 segundos...
+curl: (7) Failed to connect to localhost port 7001 after 0 ms: Couldn't connect to server
+Intento 9/10 fallido. Reintentando en 10 segundos...
+curl: (7) Failed to connect to localhost port 7001 after 0 ms: Couldn't connect to server
+Intento 10/10 fallido. Reintentando en 10 segundos...
+❌ ERROR: Health check de la API falló después de varios intentos.
+Mostrando logs del contenedor API (últimas 100 líneas):
+Traceback (most recent call last):
+  File "/opt/venv/bin/uvicorn", line 7, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/click/core.py", line 1462, in __call__
+    return self.main(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/click/core.py", line 1383, in main
+    rv = self.invoke(ctx)
+         ^^^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/click/core.py", line 1246, in invoke
+    return ctx.invoke(self.callback, **ctx.params)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/click/core.py", line 814, in invoke
+    return callback(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/uvicorn/main.py", line 412, in main
+    run(
+  File "/opt/venv/lib/python3.12/site-packages/uvicorn/main.py", line 579, in run
+    server.run()
+  File "/opt/venv/lib/python3.12/site-packages/uvicorn/server.py", line 65, in run
+    return asyncio.run(self.serve(sockets=sockets))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/asyncio/runners.py", line 195, in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/asyncio/runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "uvloop/loop.pyx", line 1518, in uvloop.loop.Loop.run_until_complete
+  File "/opt/venv/lib/python3.12/site-packages/uvicorn/server.py", line 69, in serve
+    await self._serve(sockets)
+  File "/opt/venv/lib/python3.12/site-packages/uvicorn/server.py", line 76, in _serve
+    config.load()
+  File "/opt/venv/lib/python3.12/site-packages/uvicorn/config.py", line 434, in load
+    self.loaded_app = import_from_string(self.app)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/uvicorn/importer.py", line 19, in import_from_string
+    module = importlib.import_module(module_str)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/importlib/__init__.py", line 90, in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<frozen importlib._bootstrap>", line 1387, in _gcd_import
+  File "<frozen importlib._bootstrap>", line 1360, in _find_and_load
+  File "<frozen importlib._bootstrap>", line 1331, in _find_and_load_unlocked
+  File "<frozen importlib._bootstrap>", line 935, in _load_unlocked
+  File "<frozen importlib._bootstrap_external>", line 999, in exec_module
+  File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+  File "/app/infrastructure/api/fastapi_app.py", line 7, in <module>
+    from adapters.input.api.endpoints import documentos # Importa tu nuevo router
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/adapters/input/api/endpoints/documentos.py", line 15, in <module>
+    from adapters.output.database.documento_repository_impl import DocumentoRepositoryImpl
+  File "/app/adapters/output/database/documento_repository_impl.py", line 4, in <module>
+    from infrastructure.database.models import Documento as DBDocumento # Alias para evitar conflicto
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/infrastructure/database/models.py", line 3, in <module>
+    from sqlalchemy.dialects.postgresql import UUID, JSONB, Identity
+ImportError: cannot import name 'Identity' from 'sqlalchemy.dialects.postgresql' (/opt/venv/lib/python3.12/site-packages/sqlalchemy/dialects/postgresql/__init__.py)
 Cleaning up project directory and file based variables
 00:00
 ERROR: Job failed: exit status 1

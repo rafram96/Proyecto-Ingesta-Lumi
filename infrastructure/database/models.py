@@ -1,10 +1,32 @@
-from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Text, Boolean, Table, BigInteger, Float, Enum as SQLEnum
-from sqlalchemy.orm import declarative_base, relationship, Mapped, mapped_column
-from sqlalchemy.dialects.postgresql import UUID, JSONB, Identity
+from sqlalchemy import (
+    Column, 
+    Integer, 
+    String, 
+    DateTime, 
+    ForeignKey, 
+    Text, 
+    Boolean, 
+    Table, 
+    BigInteger, 
+    Float, 
+    Enum as SQLEnum,
+    Identity  # ⬅️ MOVER AQUÍ (desde sqlalchemy, NO desde postgresql)
+)
+from sqlalchemy.orm import (
+    declarative_base, 
+    relationship, 
+    Mapped, 
+    mapped_column
+)
+from sqlalchemy.dialects.postgresql import (
+    UUID, 
+    JSONB
+    # ❌ NO Identity aquí
+)
 from pgvector.sqlalchemy import Vector
 from datetime import datetime
 from typing import Optional, List
-import uuid
+import enum
 
 Base = declarative_base()
 
