@@ -1,14 +1,12 @@
 from celery import Celery
 from infrastructure.config import settings
 
-# Crear instancia de Celery
+# Crear instancia de Celery SIN include (temporal)
 celery_app = Celery(
     'rag-system',
     broker=settings.CELERY_BROKER_URL,
     backend=settings.CELERY_RESULT_BACKEND,
-    include=[
-        'adapters.input.celery.tasks',  # Importa tus tasks aquí
-    ]
+    # include=['adapters.input.celery.tasks']  # ⬅️ COMENTADO por ahora
 )
 
 # Configuración de Celery
@@ -19,10 +17,10 @@ celery_app.conf.update(
     timezone='America/Lima',
     enable_utc=True,
     task_track_started=True,
-    task_time_limit=30 * 60,  # 30 minutos max por tarea
-    result_expires=3600,  # Los resultados expiran en 1 hora
+    task_time_limit=30 * 60,
+    result_expires=3600,
 )
 
-# Alias para compatibilidad con el comando del Dockerfile
+# Alias para compatibilidad
 celery = celery_app
 app = celery_app
