@@ -4,20 +4,20 @@ Preparing the "shell" executor
 00:00
 Using Shell (bash) executor...
 Preparing environment
-00:00
+00:01
 Running on vmi2825662...
 Getting source from Git repository
 00:04
-Gitaly correlation ID: 053f2368c56a4771b441d0eab357db85
+Gitaly correlation ID: f0de6255c86b41ce8d68665cd565bbaa
 Fetching changes with git depth set to 20...
 Reinitialized existing Git repository in /home/gitlab-runner/builds/W2AuK5Knr/0/rolacriticas/rag-system/.git/
-Checking out 91e4690e as detached HEAD (ref is main)...
+Checking out 073aeb06 as detached HEAD (ref is main)...
 Removing .cache/
 Skipping Git submodules setup
 Restoring cache
-01:06
+00:42
 Checking cache for main-python-protected...
-Runtime platform                                    arch=amd64 os=linux pid=1042420 revision=139a0ac0 version=18.4.0
+Runtime platform                                    arch=amd64 os=linux pid=1047349 revision=139a0ac0 version=18.4.0
 No URL provided, cache will not be downloaded from shared cache server. Instead a local version of cache will be extracted. 
 Successfully extracted cache
 Executing "step_script" stage of the job script
@@ -32,7 +32,7 @@ $ echo "--- Verificando API ($API_CONTAINER_NAME) ---"
 $ if docker ps --filter "name=^/${API_CONTAINER_NAME}$" --filter "status=running" | grep -q .; then # collapsed multi-line command
 ✅ Contenedor API está corriendo.
 Realizando health check a http://localhost:7001/health...
-curl: (7) Failed to connect to localhost port 7001 after 2 ms: Couldn't connect to server
+curl: (7) Failed to connect to localhost port 7001 after 0 ms: Couldn't connect to server
 Intento 1/10 fallido. Reintentando en 10 segundos...
 curl: (7) Failed to connect to localhost port 7001 after 0 ms: Couldn't connect to server
 Intento 2/10 fallido. Reintentando en 10 segundos...
@@ -44,7 +44,7 @@ curl: (7) Failed to connect to localhost port 7001 after 0 ms: Couldn't connect 
 Intento 5/10 fallido. Reintentando en 10 segundos...
 curl: (7) Failed to connect to localhost port 7001 after 0 ms: Couldn't connect to server
 Intento 6/10 fallido. Reintentando en 10 segundos...
-curl: (7) Failed to connect to localhost port 7001 after 1 ms: Couldn't connect to server
+curl: (7) Failed to connect to localhost port 7001 after 0 ms: Couldn't connect to server
 Intento 7/10 fallido. Reintentando en 10 segundos...
 curl: (7) Failed to connect to localhost port 7001 after 0 ms: Couldn't connect to server
 Intento 8/10 fallido. Reintentando en 10 segundos...
@@ -54,66 +54,101 @@ curl: (7) Failed to connect to localhost port 7001 after 0 ms: Couldn't connect 
 Intento 10/10 fallido. Reintentando en 10 segundos...
 ❌ ERROR: Health check de la API falló después de varios intentos.
 Mostrando logs del contenedor API (últimas 100 líneas):
+  File "/opt/venv/lib/python3.12/site-packages/psycopg2/__init__.py", line 122, in connect
+    conn = _connect(dsn, connection_factory=connection_factory, **kwasync)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+psycopg2.OperationalError: connection to server at "localhost" (::1), port 5432 failed: Connection refused
+	Is the server running on that host and accepting TCP/IP connections?
+connection to server at "localhost" (127.0.0.1), port 5432 failed: Connection refused
+	Is the server running on that host and accepting TCP/IP connections?
+The above exception was the direct cause of the following exception:
 Traceback (most recent call last):
-  File "/opt/venv/bin/uvicorn", line 7, in <module>
-    sys.exit(main())
-             ^^^^^^
-  File "/opt/venv/lib/python3.12/site-packages/click/core.py", line 1462, in __call__
-    return self.main(*args, **kwargs)
+  File "/opt/venv/lib/python3.12/site-packages/starlette/routing.py", line 693, in lifespan
+    async with self.lifespan_context(app) as maybe_state:
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/contextlib.py", line 210, in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/fastapi/routing.py", line 133, in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/starlette/routing.py", line 569, in __aenter__
+    await self._router.startup()
+  File "/opt/venv/lib/python3.12/site-packages/starlette/routing.py", line 670, in startup
+    await handler()
+  File "/app/infrastructure/api/fastapi_app.py", line 138, in startup_event
+    create_all_tables()
+  File "/app/infrastructure/database/database.py", line 23, in create_all_tables
+    Base.metadata.create_all(bind=engine)
+  File "/opt/venv/lib/python3.12/site-packages/sqlalchemy/sql/schema.py", line 5868, in create_all
+    bind._run_ddl_visitor(
+  File "/opt/venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py", line 3252, in _run_ddl_visitor
+    with self.begin() as conn:
+         ^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py", line 3242, in begin
+    with self.connect() as conn:
+         ^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py", line 3278, in connect
+    return self._connection_cls(self)
            ^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/opt/venv/lib/python3.12/site-packages/click/core.py", line 1383, in main
-    rv = self.invoke(ctx)
-         ^^^^^^^^^^^^^^^^
-  File "/opt/venv/lib/python3.12/site-packages/click/core.py", line 1246, in invoke
-    return ctx.invoke(self.callback, **ctx.params)
-           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/opt/venv/lib/python3.12/site-packages/click/core.py", line 814, in invoke
-    return callback(*args, **kwargs)
+  File "/opt/venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py", line 148, in __init__
+    Connection._handle_dbapi_exception_noconnection(
+  File "/opt/venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py", line 2442, in _handle_dbapi_exception_noconnection
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+  File "/opt/venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py", line 146, in __init__
+    self._dbapi_connection = engine.raw_connection()
+                             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py", line 3302, in raw_connection
+    return self.pool.connect()
+           ^^^^^^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/sqlalchemy/pool/base.py", line 449, in connect
+    return _ConnectionFairy._checkout(self)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/sqlalchemy/pool/base.py", line 1263, in _checkout
+    fairy = _ConnectionRecord.checkout(pool)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/sqlalchemy/pool/base.py", line 712, in checkout
+    rec = pool._do_get()
+          ^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/sqlalchemy/pool/impl.py", line 179, in _do_get
+    with util.safe_reraise():
+         ^^^^^^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/sqlalchemy/util/langhelpers.py", line 146, in __exit__
+    raise exc_value.with_traceback(exc_tb)
+  File "/opt/venv/lib/python3.12/site-packages/sqlalchemy/pool/impl.py", line 177, in _do_get
+    return self._create_connection()
            ^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/opt/venv/lib/python3.12/site-packages/uvicorn/main.py", line 412, in main
-    run(
-  File "/opt/venv/lib/python3.12/site-packages/uvicorn/main.py", line 579, in run
-    server.run()
-  File "/opt/venv/lib/python3.12/site-packages/uvicorn/server.py", line 65, in run
-    return asyncio.run(self.serve(sockets=sockets))
-           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/usr/local/lib/python3.12/asyncio/runners.py", line 195, in run
-    return runner.run(main)
-           ^^^^^^^^^^^^^^^^
-  File "/usr/local/lib/python3.12/asyncio/runners.py", line 118, in run
-    return self._loop.run_until_complete(task)
-           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "uvloop/loop.pyx", line 1518, in uvloop.loop.Loop.run_until_complete
-  File "/opt/venv/lib/python3.12/site-packages/uvicorn/server.py", line 69, in serve
-    await self._serve(sockets)
-  File "/opt/venv/lib/python3.12/site-packages/uvicorn/server.py", line 76, in _serve
-    config.load()
-  File "/opt/venv/lib/python3.12/site-packages/uvicorn/config.py", line 434, in load
-    self.loaded_app = import_from_string(self.app)
-                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/opt/venv/lib/python3.12/site-packages/uvicorn/importer.py", line 19, in import_from_string
-    module = importlib.import_module(module_str)
-             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/usr/local/lib/python3.12/importlib/__init__.py", line 90, in import_module
-    return _bootstrap._gcd_import(name[level:], package, level)
-           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "<frozen importlib._bootstrap>", line 1387, in _gcd_import
-  File "<frozen importlib._bootstrap>", line 1360, in _find_and_load
-  File "<frozen importlib._bootstrap>", line 1331, in _find_and_load_unlocked
-  File "<frozen importlib._bootstrap>", line 935, in _load_unlocked
-  File "<frozen importlib._bootstrap_external>", line 999, in exec_module
-  File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
-  File "/app/infrastructure/api/fastapi_app.py", line 7, in <module>
-    from adapters.input.api.endpoints import documentos # Importa tu nuevo router
-    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/app/adapters/input/api/endpoints/documentos.py", line 15, in <module>
-    from adapters.output.database.documento_repository_impl import DocumentoRepositoryImpl
-  File "/app/adapters/output/database/documento_repository_impl.py", line 4, in <module>
-    from infrastructure.database.models import Documento as DBDocumento # Alias para evitar conflicto
-    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/app/infrastructure/database/models.py", line 3, in <module>
-    from sqlalchemy.dialects.postgresql import UUID, JSONB, Identity
-ImportError: cannot import name 'Identity' from 'sqlalchemy.dialects.postgresql' (/opt/venv/lib/python3.12/site-packages/sqlalchemy/dialects/postgresql/__init__.py)
+  File "/opt/venv/lib/python3.12/site-packages/sqlalchemy/pool/base.py", line 390, in _create_connection
+    return _ConnectionRecord(self)
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/sqlalchemy/pool/base.py", line 674, in __init__
+    self.__connect()
+  File "/opt/venv/lib/python3.12/site-packages/sqlalchemy/pool/base.py", line 900, in __connect
+    with util.safe_reraise():
+         ^^^^^^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/sqlalchemy/util/langhelpers.py", line 146, in __exit__
+    raise exc_value.with_traceback(exc_tb)
+  File "/opt/venv/lib/python3.12/site-packages/sqlalchemy/pool/base.py", line 896, in __connect
+    self.dbapi_connection = connection = pool._invoke_creator(self)
+                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/sqlalchemy/engine/create.py", line 643, in connect
+    return dialect.connect(*cargs, **cparams)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/sqlalchemy/engine/default.py", line 621, in connect
+    return self.loaded_dbapi.connect(*cargs, **cparams)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/psycopg2/__init__.py", line 122, in connect
+    conn = _connect(dsn, connection_factory=connection_factory, **kwasync)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+sqlalchemy.exc.OperationalError: (psycopg2.OperationalError) connection to server at "localhost" (::1), port 5432 failed: Connection refused
+	Is the server running on that host and accepting TCP/IP connections?
+connection to server at "localhost" (127.0.0.1), port 5432 failed: Connection refused
+	Is the server running on that host and accepting TCP/IP connections?
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+ERROR:    Application startup failed. Exiting.
 Cleaning up project directory and file based variables
 00:00
 ERROR: Job failed: exit status 1

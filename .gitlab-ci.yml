@@ -91,55 +91,26 @@ deploy:
   stage: deploy
   tags:
     - rag-runner-group3
-  environment:
-    name: production/$CI_COMMIT_REF_NAME
+  before_script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
   script:
-    - 'echo "=== Iniciando despliegue en la VPS ==="'
-    - 'echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"'
-
-    # --- PASO 0: LIMPIEZA DE CONTENEDORES ANTERIORES ---
-    - 'echo "=== Deteniendo contenedores anteriores ==="'
-    - 'docker stop $API_CONTAINER_NAME || true'
-    - 'docker stop $WORKER_CONTAINER_NAME || true'
-    - 'docker stop $MINIO_CONTAINER_NAME || true'
-    - 'docker stop $OLLAMA_CONTAINER_NAME || true'
-    - 'docker rm $API_CONTAINER_NAME || true'
-    - 'docker rm $WORKER_CONTAINER_NAME || true'
-    - 'docker rm $MINIO_CONTAINER_NAME || true'
-    - 'docker rm $OLLAMA_CONTAINER_NAME || true'
+    - echo "=== Deteniendo contenedores antiguos ==="
+    - docker stop $API_CONTAINER_NAME || true
+    - docker rm $API_CONTAINER_NAME || true
+    - docker stop $WORKER_CONTAINER_NAME || true
+    - docker rm $WORKER_CONTAINER_NAME || true
     
-    # --- PASO 1: DESPLEGAR OLLAMA ---
-    - 'echo "=== Desplegando Ollama ==="'
-    - 'docker pull ollama/ollama:latest'
-    - 'docker run -d --name $OLLAMA_CONTAINER_NAME -p 11434:11434 -v ollama_data:/root/.ollama ollama/ollama:latest'
-    - 'sleep 10'
-    - 'docker exec $OLLAMA_CONTAINER_NAME ollama pull llama3.2:latest || true'
-    - 'docker exec $OLLAMA_CONTAINER_NAME ollama pull nomic-embed-text || true'
+    - echo "=== Desplegando API ==="
+    - docker run -d --name $API_CONTAINER_NAME --network rag_network -p 7001:7001 --env-file .env.local --restart unless-stopped $API_IMAGE
     
-    # --- PASO 2: DESPLEGAR MINIO ---
-    - 'echo "=== Desplegando MinIO ==="'
-    - 'docker pull minio/minio:latest'
-    - 'docker run -d --name $MINIO_CONTAINER_NAME -p 9000:9000 -p 9001:9001 -e MINIO_ROOT_USER=minioadmin -e MINIO_ROOT_PASSWORD=minioadmin -v minio_data:/data minio/minio:latest server /data --console-address ":9001"'
+    - echo "=== Desplegando Worker ==="
+    - docker run -d --name $WORKER_CONTAINER_NAME --network rag_network --env-file .env.local --restart unless-stopped $WORKER_IMAGE
     
-    # --- PASO 3: DESPLEGAR API ---
-    - 'echo "=== Desplegando API ==="'
-    - 'docker pull $API_IMAGE'
-    - 'docker run -d --name $API_CONTAINER_NAME -p 7001:8000 --add-host=ollama:host-gateway --add-host=minio:host-gateway -e POSTGRES_HOST=$POSTGRES_HOST -e POSTGRES_PORT=$POSTGRES_PORT -e POSTGRES_DB=$POSTGRES_DB -e POSTGRES_USER=$POSTGRES_USER -e POSTGRES_PASSWORD=$POSTGRES_PASSWORD -e POSTGRES_SCHEMA=$POSTGRES_SCHEMA -e REDIS_HOST=$REDIS_HOST -e REDIS_PORT=$REDIS_PORT -e OLLAMA_URL=http://host.docker.internal:11434 -e MINIO_ENDPOINT=host.docker.internal:9000 $API_IMAGE'
-    
-    # --- PASO 4: DESPLEGAR WORKER ---
-    - 'echo "=== Desplegando Worker ==="'
-    - 'docker pull $WORKER_IMAGE'
-    - 'docker run -d --name $WORKER_CONTAINER_NAME --add-host=ollama:host-gateway --add-host=minio:host-gateway -e POSTGRES_HOST=$POSTGRES_HOST -e POSTGRES_PORT=$POSTGRES_PORT -e POSTGRES_DB=$POSTGRES_DB -e POSTGRES_USER=$POSTGRES_USER -e POSTGRES_PASSWORD=$POSTGRES_PASSWORD -e POSTGRES_SCHEMA=$POSTGRES_SCHEMA -e REDIS_HOST=$REDIS_HOST -e REDIS_PORT=$REDIS_PORT -e OLLAMA_URL=http://host.docker.internal:11434 -e MINIO_ENDPOINT=host.docker.internal:9000 $WORKER_IMAGE'
-    
-    # --- PASO 5: LIMPIEZA ---
-    - 'echo "=== Limpieza y verificación ==="'
-    - 'docker image prune -f --filter "until=24h"'
-    - 'docker ps'
-  rules:
-    - if: $CI_COMMIT_BRANCH == "main"
-      when: on_success
-    - if: $CI_COMMIT_BRANCH == "develop"
-      when: on_success
+    - echo "✅ Despliegue completado"
+    - docker ps
+  only:
+    - main
+    - develop
 
 # ==============================================================================
 # ETAPA 4: VERIFICACIÓN POST-DESPLIEGUE (MEJOR IMPLEMENTADA)
