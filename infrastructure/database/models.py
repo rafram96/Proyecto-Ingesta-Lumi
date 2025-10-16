@@ -1,12 +1,11 @@
-import uuid
+from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Text, Boolean, Table
+from sqlalchemy.orm import declarative_base, relationship
+from sqlalchemy.dialects.postgresql import UUID, JSONB
+from pgvector.sqlalchemy import Vector
 from datetime import datetime
-from sqlalchemy import Column, String, DateTime, Text, Integer, ForeignKey, Boolean, Enum as SQLEnum, BigInteger
-from sqlalchemy.dialects.postgresql import JSONB, ARRAY
-from sqlalchemy.schema import Identity
-from sqlalchemy.orm import relationship, Mapped, mapped_column
-from infrastructure.database.database import Base
-from pgvector.sqlalchemy import Vector # Necesitas instalar 'sqlalchemy-pgvector'
-from typing import List, Optional
+import uuid
+
+Base = declarative_base()
 
 import enum
 
@@ -127,11 +126,12 @@ class Chunk(Base):
 
 # Tabla de asociación para referencias_rag
 chat_mensaje_referencias_rag = Table(
-    "chat_mensaje_referencias_rag",
+    'chat_mensaje_referencias_rag',
     Base.metadata,
-    Column("chat_mensaje_id", BigInteger, ForeignKey("chat_mensaje.mensaje_id")),
-    Column("chunk_id", BigInteger, ForeignKey("chunk_texto.chunk_id"))
+    Column('mensaje_id', UUID(as_uuid=True), ForeignKey('chat_mensajes.id'), primary_key=True),
+    Column('chunk_id', UUID(as_uuid=True), ForeignKey('chunks.id'), primary_key=True)
 )
+
 
 # --- Modelos de Quiz y Preguntas ---
 
