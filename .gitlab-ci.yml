@@ -2,7 +2,7 @@ stages:
   - build-test
   - docker-build
   - deploy
-  - verify # Mantenemos 'verify' como una etapa de validación post-despliegue
+  - verify
 
 variables:
   API_IMAGE: "$CI_REGISTRY_IMAGE/api:latest"
@@ -104,6 +104,8 @@ docker-build:
     
     # Worker
     - docker build --target worker_runner -t $WORKER_IMAGE .
+    - echo "=== Subiendo imágenes al registry ==="
+    - docker push $API_IMAGE
     - docker push $WORKER_IMAGE
     
     - echo "✅ Imágenes construidas"
@@ -161,6 +163,7 @@ deploy:
     
     - echo "=== Desplegando API ==="
     - docker run -d --name $API_CONTAINER_NAME --network rag_network -p 7001:7001 --env-file .env.local --restart unless-stopped $API_IMAGE
+    - echo "✅ API desplegada"
     
     # NUEVO: Verificar variables en el contenedor
     - echo "=== [DEBUG] Variables en contenedor API ==="
@@ -240,6 +243,7 @@ verify:
         echo "❌ ERROR: El contenedor API ($API_CONTAINER_NAME) no está corriendo."
         echo "Mostrando estado de todos los contenedores:"
         docker ps -a
+        docker logs $API_CONTAINER_NAME --tail 100
         exit 1
       fi
 
