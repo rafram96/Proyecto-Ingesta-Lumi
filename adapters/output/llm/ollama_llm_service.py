@@ -32,10 +32,12 @@ class LangChainOllamaService(EmbeddingService, LLMService):
 
     async def generate_text(self, prompt: str, temperature: float = 0.7) -> str:
         """Genera texto usando el LLM de LangChain."""
-        # LangChain maneja la temperatura en la inicialización del modelo si es soportado
-        # O se puede pasar como parte de la cadena
         chain = self.llm | self.output_parser
         return await chain.ainvoke(prompt)
+    
+    async def generate_response(self, prompt: str) -> str:
+        """Genera una respuesta simple del LLM (alias de generate_text)"""
+        return await self.generate_text(prompt)
     
     # Los otros métodos se simplifican al construir prompts y cadenas
     async def generate_questions(self, context: str, num_questions: int, question_type: str) -> List[str]:

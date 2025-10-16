@@ -4,45 +4,141 @@ Preparing the "shell" executor
 00:00
 Using Shell (bash) executor...
 Preparing environment
-00:01
+00:00
 Running on vmi2825662...
 Getting source from Git repository
-00:03
-Gitaly correlation ID: 18f10b7bee2e47bb8b2c58ba7effd299
+00:04
+Gitaly correlation ID: 2d334dc0f7b84909b70c0fb71a930291
 Fetching changes with git depth set to 20...
 Reinitialized existing Git repository in /home/gitlab-runner/builds/W2AuK5Knr/0/rolacriticas/rag-system/.git/
-Checking out badc6c91 as detached HEAD (ref is main)...
+Checking out d788978e as detached HEAD (ref is main)...
 Removing .cache/
 Skipping Git submodules setup
 Restoring cache
-00:37
+00:53
 Checking cache for main-python-protected...
-Runtime platform                                    arch=amd64 os=linux pid=1051158 revision=139a0ac0 version=18.4.0
+Runtime platform                                    arch=amd64 os=linux pid=1054810 revision=139a0ac0 version=18.4.0
 No URL provided, cache will not be downloaded from shared cache server. Instead a local version of cache will be extracted. 
 Successfully extracted cache
 Executing "step_script" stage of the job script
-00:07
-$ echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
-Login Succeeded
-WARNING! Your credentials are stored unencrypted in '/home/gitlab-runner/.docker/config.json'.
-Configure a credential helper to remove this warning. See
-https://docs.docker.com/go/credential-store/
-$ echo "=== Deteniendo contenedores antiguos ==="
-=== Deteniendo contenedores antiguos ===
-$ docker stop $API_CONTAINER_NAME || true
-grupo3-rag-api
-$ docker rm $API_CONTAINER_NAME || true
-grupo3-rag-api
-$ docker stop $WORKER_CONTAINER_NAME || true
-grupo3-rag-worker
-$ docker rm $WORKER_CONTAINER_NAME || true
-grupo3-rag-worker
-$ echo "=== Desplegando API ==="
-=== Desplegando API ===
-$ docker run -d --name $API_CONTAINER_NAME --network rag_network -p 7001:7001 --env-file .env.local --restart unless-stopped $API_IMAGE
-60f2148527b1952f97da385ed7b4168415f3faf1fbc4d0a38b4f96226a0478ac
-docker: Error response from daemon: failed to set up container networking: network rag_network not found
-Run 'docker run --help' for more information
+01:31
+$ echo "=== Iniciando verificación post-despliegue ==="
+=== Iniciando verificación post-despliegue ===
+$ echo "Esperando 90 segundos para que los servicios se inicien..."
+Esperando 90 segundos para que los servicios se inicien...
+$ sleep 90
+$ echo "--- Verificando API ($API_CONTAINER_NAME) ---"
+--- Verificando API (grupo3-rag-api) ---
+$ if docker ps --filter "name=^/${API_CONTAINER_NAME}$" --filter "status=running" | grep -q .; then # collapsed multi-line command
+✅ Contenedor API está corriendo.
+Realizando health check a http://localhost:7001/health...
+{"status":"ok","message":"RAG System is up and running!"}✅ Health check de la API exitoso en el intento 1.
+$ echo "--- Verificando estado de otros contenedores ---"
+--- Verificando estado de otros contenedores ---
+$ if docker ps --filter "name=^/${WORKER_CONTAINER_NAME}$" --filter "status=running" | grep -q .; then # collapsed multi-line command
+✅ Contenedor Worker está corriendo.
+Verificando logs del Worker (últimas 50 líneas):
+Unable to load celery application.
+Module 'infrastructure.celery.celery_app' has no attribute 'celery'
+Usage: celery [OPTIONS] COMMAND [ARGS]...
+Try 'celery --help' for help.
+Error: Invalid value for '-A' / '--app': 
+Unable to load celery application.
+Module 'infrastructure.celery.celery_app' has no attribute 'celery'
+Usage: celery [OPTIONS] COMMAND [ARGS]...
+Try 'celery --help' for help.
+Error: Invalid value for '-A' / '--app': 
+Unable to load celery application.
+Module 'infrastructure.celery.celery_app' has no attribute 'celery'
+Usage: celery [OPTIONS] COMMAND [ARGS]...
+Try 'celery --help' for help.
+Error: Invalid value for '-A' / '--app': 
+Unable to load celery application.
+Module 'infrastructure.celery.celery_app' has no attribute 'celery'
+Usage: celery [OPTIONS] COMMAND [ARGS]...
+Try 'celery --help' for help.
+Error: Invalid value for '-A' / '--app': 
+Unable to load celery application.
+Module 'infrastructure.celery.celery_app' has no attribute 'celery'
+Usage: celery [OPTIONS] COMMAND [ARGS]...
+Try 'celery --help' for help.
+Error: Invalid value for '-A' / '--app': 
+Unable to load celery application.
+Module 'infrastructure.celery.celery_app' has no attribute 'celery'
+Usage: celery [OPTIONS] COMMAND [ARGS]...
+Try 'celery --help' for help.
+Error: Invalid value for '-A' / '--app': 
+Unable to load celery application.
+Module 'infrastructure.celery.celery_app' has no attribute 'celery'
+Usage: celery [OPTIONS] COMMAND [ARGS]...
+Try 'celery --help' for help.
+Error: Invalid value for '-A' / '--app': 
+Unable to load celery application.
+Module 'infrastructure.celery.celery_app' has no attribute 'celery'
+Usage: celery [OPTIONS] COMMAND [ARGS]...
+Try 'celery --help' for help.
+Error: Invalid value for '-A' / '--app': 
+Unable to load celery application.
+Module 'infrastructure.celery.celery_app' has no attribute 'celery'
+Verificando si Celery está listo...
+Unable to load celery application.
+Module 'infrastructure.celery.celery_app' has no attribute 'celery'
+Usage: celery [OPTIONS] COMMAND [ARGS]...
+Try 'celery --help' for help.
+Error: Invalid value for '-A' / '--app': 
+Unable to load celery application.
+Module 'infrastructure.celery.celery_app' has no attribute 'celery'
+Usage: celery [OPTIONS] COMMAND [ARGS]...
+Try 'celery --help' for help.
+Error: Invalid value for '-A' / '--app': 
+Unable to load celery application.
+Module 'infrastructure.celery.celery_app' has no attribute 'celery'
+Usage: celery [OPTIONS] COMMAND [ARGS]...
+Try 'celery --help' for help.
+Error: Invalid value for '-A' / '--app': 
+Unable to load celery application.
+Module 'infrastructure.celery.celery_app' has no attribute 'celery'
+Usage: celery [OPTIONS] COMMAND [ARGS]...
+Try 'celery --help' for help.
+Error: Invalid value for '-A' / '--app': 
+Unable to load celery application.
+Module 'infrastructure.celery.celery_app' has no attribute 'celery'
+Usage: celery [OPTIONS] COMMAND [ARGS]...
+Try 'celery --help' for help.
+Error: Invalid value for '-A' / '--app': 
+Unable to load celery application.
+Module 'infrastructure.celery.celery_app' has no attribute 'celery'
+Usage: celery [OPTIONS] COMMAND [ARGS]...
+Try 'celery --help' for help.
+Error: Invalid value for '-A' / '--app': 
+Unable to load celery application.
+Module 'infrastructure.celery.celery_app' has no attribute 'celery'
+Usage: celery [OPTIONS] COMMAND [ARGS]...
+Try 'celery --help' for help.
+Error: Invalid value for '-A' / '--app': 
+Unable to load celery application.
+Module 'infrastructure.celery.celery_app' has no attribute 'celery'
+Usage: celery [OPTIONS] COMMAND [ARGS]...
+Try 'celery --help' for help.
+Error: Invalid value for '-A' / '--app': 
+Unable to load celery application.
+Module 'infrastructure.celery.celery_app' has no attribute 'celery'
+⚠️ ADVERTENCIA: Worker está corriendo pero Celery no reporta 'ready'. Revisa logs.
+$ docker ps --filter "name=^/${MINIO_CONTAINER_NAME}$" --filter "status=running" || (echo "❌ ERROR: MinIO no está corriendo" && exit 1)
+CONTAINER ID   IMAGE                COMMAND                  CREATED          STATUS          PORTS                                                             NAMES
+c49851f2d0dd   minio/minio:latest   "/usr/bin/docker-ent…"   38 minutes ago   Up 38 minutes   0.0.0.0:9000-9001->9000-9001/tcp, [::]:9000-9001->9000-9001/tcp   grupo3-rag-minio
+$ docker ps --filter "name=^/${OLLAMA_CONTAINER_NAME}$" --filter "status=running" || (echo "❌ ERROR: Ollama no está corriendo" && exit 1)
+CONTAINER ID   IMAGE                  COMMAND               CREATED          STATUS          PORTS                                             NAMES
+da7810c1e1e0   ollama/ollama:latest   "/bin/ollama serve"   38 minutes ago   Up 38 minutes   0.0.0.0:11434->11434/tcp, [::]:11434->11434/tcp   grupo3-rag-ollama
+$ echo "✅ Verificación completada. Todos los servicios principales están corriendo."
+✅ Verificación completada. Todos los servicios principales están corriendo.
+Saving cache for successful job
+00:01
+Creating cache main-python-protected...
+Runtime platform                                    arch=amd64 os=linux pid=1056048 revision=139a0ac0 version=18.4.0
+.cache/pip/: found 3927 matching artifact files and directories 
+Archive is up to date!                             
+Created cache
 Cleaning up project directory and file based variables
 00:01
-ERROR: Job failed: exit status 1
+Job succeeded
