@@ -4,8 +4,8 @@ from infrastructure.config import settings
 # Crear instancia de Celery
 celery_app = Celery(
     'rag-system',
-    broker=settings.celery_broker_url,
-    backend=settings.celery_result_backend,
+    broker=settings.CELERY_BROKER_URL,
+    backend=settings.CELERY_RESULT_BACKEND,
     include=[
         'adapters.input.celery.tasks',  # Importa tus tasks aquí
     ]
