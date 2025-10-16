@@ -7,17 +7,17 @@ Preparing environment
 00:00
 Running on vmi2825662...
 Getting source from Git repository
-00:04
-Gitaly correlation ID: 7e65ea08410e4c42a0ec1d4fe19e9713
+00:03
+Gitaly correlation ID: 5a98e6b40f7c4cfda5a075dcbdfbcc95
 Fetching changes with git depth set to 20...
 Reinitialized existing Git repository in /home/gitlab-runner/builds/W2AuK5Knr/0/rolacriticas/rag-system/.git/
-Checking out d3711cfb as detached HEAD (ref is main)...
+Checking out 9d966465 as detached HEAD (ref is main)...
 Removing .cache/
 Skipping Git submodules setup
 Restoring cache
-00:33
+00:42
 Checking cache for main-python-protected...
-Runtime platform                                    arch=amd64 os=linux pid=1064892 revision=139a0ac0 version=18.4.0
+Runtime platform                                    arch=amd64 os=linux pid=1076597 revision=139a0ac0 version=18.4.0
 No URL provided, cache will not be downloaded from shared cache server. Instead a local version of cache will be extracted. 
 Successfully extracted cache
 Executing "step_script" stage of the job script
@@ -32,19 +32,19 @@ $ echo "--- Verificando API ($API_CONTAINER_NAME) ---"
 $ if docker ps --filter "name=^/${API_CONTAINER_NAME}$" --filter "status=running" | grep -q .; then # collapsed multi-line command
 ✅ Contenedor API está corriendo.
 Realizando health check a http://localhost:7001/health...
-curl: (56) Recv failure: Connection reset by peer
+curl: (7) Failed to connect to localhost port 7001 after 0 ms: Couldn't connect to server
 Intento 1/10 fallido. Reintentando en 10 segundos...
-curl: (56) Recv failure: Connection reset by peer
+curl: (7) Failed to connect to localhost port 7001 after 0 ms: Couldn't connect to server
 Intento 2/10 fallido. Reintentando en 10 segundos...
-curl: (56) Recv failure: Connection reset by peer
+curl: (7) Failed to connect to localhost port 7001 after 0 ms: Couldn't connect to server
 Intento 3/10 fallido. Reintentando en 10 segundos...
-curl: (56) Recv failure: Connection reset by peer
+curl: (7) Failed to connect to localhost port 7001 after 0 ms: Couldn't connect to server
 Intento 4/10 fallido. Reintentando en 10 segundos...
-curl: (56) Recv failure: Connection reset by peer
+curl: (7) Failed to connect to localhost port 7001 after 0 ms: Couldn't connect to server
 Intento 5/10 fallido. Reintentando en 10 segundos...
-curl: (56) Recv failure: Connection reset by peer
+curl: (7) Failed to connect to localhost port 7001 after 0 ms: Couldn't connect to server
 Intento 6/10 fallido. Reintentando en 10 segundos...
-curl: (56) Recv failure: Connection reset by peer
+curl: (7) Failed to connect to localhost port 7001 after 0 ms: Couldn't connect to server
 Intento 7/10 fallido. Reintentando en 10 segundos...
 curl: (7) Failed to connect to localhost port 7001 after 0 ms: Couldn't connect to server
 Intento 8/10 fallido. Reintentando en 10 segundos...
@@ -54,16 +54,6 @@ curl: (7) Failed to connect to localhost port 7001 after 0 ms: Couldn't connect 
 Intento 10/10 fallido. Reintentando en 10 segundos...
 ❌ ERROR: Health check de la API falló después de varios intentos.
 Mostrando logs del contenedor API (últimas 100 líneas):
-  File "/opt/venv/lib/python3.12/site-packages/click/core.py", line 1246, in invoke
-    return ctx.invoke(self.callback, **ctx.params)
-           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/opt/venv/lib/python3.12/site-packages/click/core.py", line 814, in invoke
-    return callback(*args, **kwargs)
-           ^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/opt/venv/lib/python3.12/site-packages/uvicorn/main.py", line 412, in main
-    run(
-  File "/opt/venv/lib/python3.12/site-packages/uvicorn/main.py", line 579, in run
-    server.run()
   File "/opt/venv/lib/python3.12/site-packages/uvicorn/server.py", line 65, in run
     return asyncio.run(self.serve(sockets=sockets))
            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -96,9 +86,14 @@ Mostrando logs del contenedor API (últimas 100 líneas):
   File "/app/infrastructure/api/fastapi_app.py", line 7, in <module>
     from adapters.input.api.endpoints import documentos, llm  # Importa los routers
     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/app/adapters/input/api/endpoints/llm.py", line 3, in <module>
-    from infrastructure.config import get_llm_service
-ImportError: cannot import name 'get_llm_service' from 'infrastructure.config' (/app/infrastructure/config.py)
+  File "/app/adapters/input/api/endpoints/documentos.py", line 8, in <module>
+    from infrastructure.database.database import get_db
+  File "/app/infrastructure/database/database.py", line 6, in <module>
+    engine = create_engine(settings.DATABASE_URL, pool_pre_ping=True)
+                           ^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/pydantic/main.py", line 892, in __getattr__
+    raise AttributeError(f'{type(self).__name__!r} object has no attribute {item!r}')
+AttributeError: 'Settings' object has no attribute 'DATABASE_URL'
 Traceback (most recent call last):
   File "/opt/venv/bin/uvicorn", line 7, in <module>
     sys.exit(main())
@@ -151,9 +146,14 @@ Traceback (most recent call last):
   File "/app/infrastructure/api/fastapi_app.py", line 7, in <module>
     from adapters.input.api.endpoints import documentos, llm  # Importa los routers
     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/app/adapters/input/api/endpoints/llm.py", line 3, in <module>
-    from infrastructure.config import get_llm_service
-ImportError: cannot import name 'get_llm_service' from 'infrastructure.config' (/app/infrastructure/config.py)
+  File "/app/adapters/input/api/endpoints/documentos.py", line 8, in <module>
+    from infrastructure.database.database import get_db
+  File "/app/infrastructure/database/database.py", line 6, in <module>
+    engine = create_engine(settings.DATABASE_URL, pool_pre_ping=True)
+                           ^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/pydantic/main.py", line 892, in __getattr__
+    raise AttributeError(f'{type(self).__name__!r} object has no attribute {item!r}')
+AttributeError: 'Settings' object has no attribute 'DATABASE_URL'
 Cleaning up project directory and file based variables
 00:00
 ERROR: Job failed: exit status 1
