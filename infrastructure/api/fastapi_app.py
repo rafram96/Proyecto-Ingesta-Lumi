@@ -10,7 +10,7 @@ import logging
 from infrastructure.config import settings
 from typing import Dict
 
-app = FastAPI(title="RAG System API", version="1.0.0")
+app = FastAPI(title="RAG System API", version="1.0.0", root_path="/grupo3-rag")
 
 # Configuración de CORS
 # Permite que el frontend se comunique con la API
