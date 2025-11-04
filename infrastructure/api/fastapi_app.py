@@ -13,21 +13,20 @@ from typing import Dict
 app = FastAPI(title="RAG System API", version="1.0.0")
 
 # Configuración de CORS
-# Permite que el frontend se comunique con la API
 origins = [
     "http://localhost",
     "http://localhost:3000",
-    "http://localhost:5173", # Puerto común para Vite/React
+    "http://localhost:5173", 
     "http://localhost:8080",
-    "*" # Permitir todo para desarrollo, es inseguro para producción
+    "*" 
 ]
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
     allow_credentials=True,
-    allow_methods=["*"], # Permite todos los métodos (GET, POST, etc)
-    allow_headers=["*"], # Permite todos los headers
+    allow_methods=["*"], 
+    allow_headers=["*"], 
 )
 
 # Variables de entorno
