@@ -22,7 +22,7 @@ def test_imports():
 
 @pytest.mark.asyncio
 async def test_health_endpoint():
-    """Test básico del endpoint de health (mock)"""
+    """Test básico del endpoint de health (mockeado)"""
     health_response = {
         "status": "healthy",
         "database": "connected", 
