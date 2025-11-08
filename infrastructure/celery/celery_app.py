@@ -6,7 +6,7 @@ celery_app = Celery(
     'rag-system',
     broker=settings.CELERY_BROKER_URL,
     backend=settings.CELERY_RESULT_BACKEND,
-    # include=['adapters.input.celery.tasks']  # ⬅️ COMENTADO por ahora
+    # include=['adapters.input.celery.tasks'] 
 )
 
 # Configuración de Celery

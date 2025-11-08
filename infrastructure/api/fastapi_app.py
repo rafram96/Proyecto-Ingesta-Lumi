@@ -139,6 +139,15 @@ async def generate(request: PromptRequest):
 
 app.include_router(router)
 
+# Documents endpoints (upload PDFs, compute embeddings, evaluate)
+try:
+    from infrastructure.api.documents import router as documents_router
+    app.include_router(documents_router)
+except Exception:
+    # If import fails, continue without documents router to avoid app crash
+    logger = logging.getLogger(__name__)
+    logger.warning("Could not include documents router: documents module missing or has errors")
+
 
 if __name__ == "__main__":
     import uvicorn
