@@ -1,2 +1,7 @@
-# core.ports.output package
-"""Puertos de salida (interfaces para DB, LLM, embeddings, storage)."""
+"""
+Core output ports stubbed.
+
+Interfaces removed during simplification.
+"""
+
+__all__ = []

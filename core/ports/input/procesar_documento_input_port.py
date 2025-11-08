@@ -11,3 +11,13 @@ class ProcesarDocumentoInputPort(abc.ABC):
         Devuelve el ID del documento procesado.
         """
         pass
+    """
+    ProcesarDocumento input port removed.
+
+    If you need this behaviour, implement it in infrastructure.
+    """
+
+    def _removed(*args, **kwargs):
+        raise RuntimeError("ProcesarDocumento input port removed — implement in infrastructure if needed")
+
+    execute = _removed

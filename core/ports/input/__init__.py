@@ -1,2 +1,7 @@
-# core.ports.input package
-"""Puertos de entrada (interfaces que exponen los casos de uso)."""
+"""
+Core input ports stubbed.
+
+Interfaces removed during repository simplification.
+"""
+
+__all__ = []

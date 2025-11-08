@@ -1,2 +1,7 @@
-# adapters.input.api.endpoints package
-"""Endpoints: documentos, consultas, etc."""
+"""
+Adapters endpoints removed/stubbed.
+
+API endpoints were consolidated under `infrastructure/api/fastapi_app.py`.
+"""
+
+__all__ = []

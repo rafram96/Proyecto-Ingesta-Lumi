@@ -1,61 +1,37 @@
 from pydantic_settings import BaseSettings
 from typing import Optional
 
+
 class Settings(BaseSettings):
+    """Ajustes mínimos del proyecto.
+
+    Mantengo sólo las variables necesarias para DB/Redis/MinIO y opcionalmente
+    la clave de Gemini. Eliminé las fábricas y referencias a adapters/Ollama.
+    """
+
     # Database (en MAYÚSCULAS para coincidir con tu .env.local)
-    DATABASE_URL: str  # ⬅️ CAMBIAR de database_url a DATABASE_URL
-    
-    # Redis (en MAYÚSCULAS)
-    REDIS_URL: str
-    CELERY_BROKER_URL: str
-    CELERY_RESULT_BACKEND: str
-    
+    DATABASE_URL: Optional[str] = None
+
+    # Redis / Celery
+    REDIS_URL: Optional[str] = None
+    CELERY_BROKER_URL: Optional[str] = None
+    CELERY_RESULT_BACKEND: Optional[str] = None
+
     # MinIO
     MINIO_ENDPOINT: str = "grupo3-rag-minio:9000"
-    MINIO_ACCESS_KEY: str
-    MINIO_SECRET_KEY: str
+    MINIO_ACCESS_KEY: Optional[str] = None
+    MINIO_SECRET_KEY: Optional[str] = None
     MINIO_BUCKET_NAME: str = "rag-documents"
-    
-    # Ollama
-    OLLAMA_URL: str = "http://grupo3-rag-ollama:11434"
-    
-    # LLM
-    RAG_LLM_PROVIDER: str = "ollama"
-    RAG_LLM_MODEL: str = "llama3.2:latest"
-    
-    # Embeddings
-    RAG_EMBEDDING_PROVIDER: str = "ollama"
-    RAG_EMBEDDING_MODEL: str = "nomic-embed-text"
-    
+
+    # Gemini (Google Generative AI) API key (opcional; la app la comprobará)
+    GEMINI_API_KEY: Optional[str] = None
+
     # Tesseract
     TESSERACT_LANG: str = "spa"
-    
+
     class Config:
         env_file = ".env.local"
-        case_sensitive = False  # Esto permite mayúsculas/minúsculas
+        case_sensitive = False
+
 
 settings = Settings()
-
-# ============================================================================
-# FACTORY FUNCTIONS
-# ============================================================================
-
-def get_llm_service():
-    """Factory para crear el servicio de LLM según configuración"""
-    provider = settings.RAG_LLM_PROVIDER.lower()
-    
-    if provider == "ollama":
-        from adapters.output.llm.ollama_llm_service import OllamaLLMService
-        return OllamaLLMService()
-    else:
-        raise ValueError(f"LLM provider no soportado: {provider}. Usa 'ollama'")
-
-def get_embedding_service():
-    """Factory para crear el servicio de embeddings según configuración"""
-    provider = settings.RAG_EMBEDDING_PROVIDER.lower()
-    
-    if provider == "ollama":
-        from adapters.output.embeddings.ollama_embedding_service import OllamaEmbeddingService
-        return OllamaEmbeddingService()
-    else:
-        raise ValueError(f"Embedding provider no soportado: {provider}. Usa 'ollama'")

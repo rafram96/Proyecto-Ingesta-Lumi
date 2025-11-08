@@ -1,2 +1,7 @@
-# core.ports package
-"""Definición de los puertos (interfaces) del núcleo."""
+"""
+Core ports package stubbed.
+
+Interfaces removed during simplification.
+"""
+
+__all__ = []

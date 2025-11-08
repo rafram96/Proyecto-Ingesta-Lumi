@@ -1,5 +1,9 @@
-"""Servicios de LLM"""
-from .ollama_llm_service import OllamaLLMService
+"""
+Adapters.output.llm package (stubbed).
 
-__all__ = ['OllamaLLMService']# adapters.output.llm package
-"""Implementación LLM (Gemini, etc.)."""
+Ollama was removed. Prefer using the Gemini FastAPI endpoint in
+`infrastructure/api/fastapi_app.py`. This module remains as a stub to
+avoid import errors during cleanup.
+"""
+
+__all__ = []

@@ -15,3 +15,15 @@ class DocumentoRepository(abc.ABC):
     @abc.abstractmethod
     async def get_all(self) -> List[Documento]:
         pass
+"""
+Documento repository interface removed.
+
+Implement DB access in infrastructure instead.
+"""
+
+def _removed(*args, **kwargs):
+    raise RuntimeError("Documento repository interface removed — implement in infrastructure if needed")
+
+save = _removed
+get_by_id = _removed
+get_all = _removed

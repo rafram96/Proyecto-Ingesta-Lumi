@@ -1,11 +1,9 @@
-import uuid
-from typing import List, Optional
-from pydantic import BaseModel
+"""
+Chunk entity removed.
 
-class Chunk(BaseModel):
-    id: uuid.UUID
-    documento_id: int # Cambiado a int según el modelo de BD
-    texto_contenido: str
-    embedding: List[float] # Lista de floats para el vector
-    pagina_origen: Optional[int] = None
-    indice_en_documento: Optional[int] = None
+Implement domain models in infrastructure if required.
+"""
+
+class Chunk:
+    def __init__(self, *args, **kwargs):
+        raise RuntimeError("Chunk entity removed — implement model in infrastructure if needed")

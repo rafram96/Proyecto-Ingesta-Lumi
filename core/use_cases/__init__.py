@@ -1,2 +1,8 @@
-# core.use_cases package
-"""Casos de uso: procesar_documento, consultar_rag, etc."""
+"""
+Core use_cases package stubbed.
+
+Use cases were removed during the simplification. Implement business
+logic directly in infrastructure if required.
+"""
+
+__all__ = []

@@ -16,3 +16,15 @@ class LLMService(abc.ABC):
     async def evaluate_answer(self, question: str, student_answer: str, correct_answer: str) -> str:
         """Evalúa una respuesta de estudiante."""
         pass
+    """
+    LLM service interface removed.
+
+    Use the Gemini FastAPI endpoint or implement a service in infrastructure.
+    """
+
+    def _removed(*args, **kwargs):
+        raise RuntimeError("LLM service interface removed — use Gemini FastAPI or implement in infrastructure")
+
+    generate_text = _removed
+    generate_questions = _removed
+    evaluate_answer = _removed

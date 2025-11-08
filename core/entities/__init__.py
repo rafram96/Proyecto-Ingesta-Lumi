@@ -1,2 +1,7 @@
-# core.entities package
-"""Entidades del dominio: Documento, Chunk, etc."""
+"""
+Core entities package stubbed.
+
+Entities removed as part of repository simplification.
+"""
+
+__all__ = []

@@ -1,12 +1,10 @@
-import uuid
-from datetime import datetime
-from typing import Optional
-from pydantic import BaseModel
+"""
+Documento entity removed.
 
-class Documento(BaseModel):
-    id: uuid.UUID
-    titulo: str
-    tipo_mime: str
-    url: str
-    fecha_subida: datetime
-    profesor_id: int
+This project was simplified and domain entities were removed in favor
+of simpler infrastructure-level implementations.
+"""
+
+class Documento:
+    def __init__(self, *args, **kwargs):
+        raise RuntimeError("Documento entity removed — implement model in infrastructure if needed")
