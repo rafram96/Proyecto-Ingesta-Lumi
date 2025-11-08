@@ -9,6 +9,7 @@ pydantic==2.10.3
 pydantic-settings==2.6.1
 python-multipart==0.0.6
 google-genai>=0.1.0
+google-generativeai
 
 # --- DATABASE ---
 sqlalchemy==2.0.36
