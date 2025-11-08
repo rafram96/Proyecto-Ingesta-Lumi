@@ -64,39 +64,77 @@ async def health():
 
 @router.post("/llm/generate", response_model=LLMResponse)
 async def generate(request: PromptRequest):
-    """Genera texto usando Google Gemini (genai)."""
-    try:
-        client = _get_gemini_client()
-    except RuntimeError as e:
-        raise HTTPException(status_code=503, detail=str(e))
+    """Genera texto usando Google Gemini (genai).
 
-    # Call the client in a thread to avoid blocking the event loop
+    Esta implementación maneja errores del SDK de forma robusta y
+    evita acceder a variables locales no inicializadas.
+    """
+    # Validaciones básicas
+    try:
+        from google import genai
+    except Exception:
+        raise HTTPException(status_code=503, detail="google.genai SDK is not installed")
+
+    api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key:
+        raise HTTPException(status_code=503, detail="GEMINI_API_KEY not set")
+
+    # Llamada al SDK en hilo de bloqueo para no bloquear el event loop
     def call_genai():
         try:
-            # Some SDK versions expose client.models.generate_content
+            # Intentar crear un cliente (algunas versiones usan genai.Client())
+            try:
+                client = genai.Client()
+            except Exception:
+                # Si la creación falla, configurar y volver a intentar
+                try:
+                    genai.configure(api_key=api_key)
+                except Exception:
+                    # genai.configure puede no existir en todas las versiones
+                    pass
+                # Reintentar obtener client; si no existe, usar genai como fallback
+                client = genai.Client() if hasattr(genai, "Client") else genai
+
+            # Ejecutar la llamada (algunos SDKs exponen client.models.generate_content)
             if hasattr(client, "models"):
                 resp = client.models.generate_content(
                     model=os.getenv("RAG_LLM_MODEL", "gemini-2.5-flash"),
                     contents=request.prompt,
                 )
-                # resp may be an object or dict
-                if hasattr(resp, "text"):
-                    return str(resp.text)
-                if isinstance(resp, dict):
-                    # Try common shapes
-                    if "candidates" in resp and resp["candidates"]:
-                        return resp["candidates"][0].get("content", str(resp))
-                    return str(resp)
-            # Last resort
+            else:
+                # Fallback genai usage
+                resp = client.generate_content(
+                    model=os.getenv("RAG_LLM_MODEL", "gemini-2.5-flash"),
+                    contents=request.prompt,
+                )
+        except Exception as e:
+            # Normalizar y propagar error para que el hilo lo devuelva
+            raise RuntimeError(f"genai call failed: {e}")
+
+        # Extraer texto de forma robusta
+        try:
+            text = getattr(resp, "text", None)
+            if text:
+                return str(text)
+
+            if isinstance(resp, dict):
+                candidates = resp.get("candidates") or []
+                if candidates and isinstance(candidates[0], dict):
+                    return candidates[0].get("content") or candidates[0].get("text") or ""
+                return resp.get("text") or str(resp)
+
             return str(resp)
         except Exception as e:
-            raise
+            raise RuntimeError(f"failed to extract text from genai response: {e}")
 
     try:
         text = await asyncio.to_thread(call_genai)
-        return LLMResponse(response=text, model=os.getenv("RAG_LLM_MODEL", "gemini-2.5-flash"))
-    except Exception as e:
+    except RuntimeError as e:
         raise HTTPException(status_code=502, detail=f"Error calling Gemini: {e}")
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Unexpected error calling Gemini: {e}")
+
+    return LLMResponse(response=text, model=os.getenv("RAG_LLM_MODEL", "gemini-2.5-flash"))
 
 
 app.include_router(router)
