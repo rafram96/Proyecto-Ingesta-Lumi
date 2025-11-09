@@ -182,6 +182,66 @@ def _extract_embedding_from_resp(resp):
 
 def _call_embedding(genai, client, model, text):
     errs = []
+    # 0) Prefer the newer models.embed_content API returning .embeddings[].values
+    try:
+        # lazy import types because not all SDKs expose it at top-level
+        try:
+            from google.genai import types as _types
+        except Exception:
+            _types = None
+
+        # client.models.embed_content
+        if client is not None and hasattr(client, "models") and hasattr(client.models, "embed_content"):
+            try:
+                cfg = None
+                if _types is not None:
+                    try:
+                        cfg = _types.EmbedContentConfig(task_type="SEMANTIC_SIMILARITY")
+                    except Exception:
+                        cfg = None
+                if cfg is not None:
+                    resp = client.models.embed_content(model=model, contents=[text], config=cfg)
+                else:
+                    resp = client.models.embed_content(model=model, contents=[text])
+                embeds = getattr(resp, "embeddings", None)
+                if embeds and len(embeds) > 0:
+                    first = embeds[0]
+                    # prefer .values attribute
+                    if hasattr(first, "values"):
+                        return list(getattr(first, "values"))
+                    if isinstance(first, dict) and "values" in first:
+                        return first["values"]
+                # fallback to generic extractor
+                return _extract_embedding_from_resp(resp)
+            except Exception as e:
+                errs.append(f"client.models.embed_content: {e}")
+
+        # try genai.models.embed_content (module-level)
+        if hasattr(genai, "models") and hasattr(genai.models, "embed_content"):
+            try:
+                cfg = None
+                if _types is not None:
+                    try:
+                        cfg = _types.EmbedContentConfig(task_type="SEMANTIC_SIMILARITY")
+                    except Exception:
+                        cfg = None
+                if cfg is not None:
+                    resp = genai.models.embed_content(model=model, contents=[text], config=cfg)
+                else:
+                    resp = genai.models.embed_content(model=model, contents=[text])
+                embeds = getattr(resp, "embeddings", None)
+                if embeds and len(embeds) > 0:
+                    first = embeds[0]
+                    if hasattr(first, "values"):
+                        return list(getattr(first, "values"))
+                    if isinstance(first, dict) and "values" in first:
+                        return first["values"]
+                return _extract_embedding_from_resp(resp)
+            except Exception as e:
+                errs.append(f"genai.models.embed_content: {e}")
+    except Exception as e:
+        errs.append(f"embed_content branch failed: {e}")
+
     # 1) client.embeddings.create
     try:
         if client is not None and hasattr(client, "embeddings"):
