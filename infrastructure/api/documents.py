@@ -8,6 +8,7 @@ import json
 import os
 import asyncio
 import logging
+from datetime import timedelta
 
 router = APIRouter(prefix="/grupo3-rag/documents", tags=["Documents"])
 
@@ -15,6 +16,30 @@ DATA_DIR = Path("data/documents")
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 logger = logging.getLogger("documents")
+
+# MinIO optional persistence
+MINIO_ENDPOINT = os.getenv("MINIO_ENDPOINT")
+MINIO_ACCESS_KEY = os.getenv("MINIO_ACCESS_KEY")
+MINIO_SECRET_KEY = os.getenv("MINIO_SECRET_KEY")
+MINIO_BUCKET = os.getenv("MINIO_BUCKET", "rag-documents")
+MINIO_SECURE = os.getenv("MINIO_SECURE", "true").lower() in ("1", "true", "yes")
+
+_minio_client = None
+if MINIO_ENDPOINT and MINIO_ACCESS_KEY and MINIO_SECRET_KEY:
+    try:
+        from minio import Minio
+
+        _minio_client = Minio(MINIO_ENDPOINT, access_key=MINIO_ACCESS_KEY, secret_key=MINIO_SECRET_KEY, secure=MINIO_SECURE)
+        # ensure bucket exists
+        try:
+            if not _minio_client.bucket_exists(MINIO_BUCKET):
+                _minio_client.make_bucket(MINIO_BUCKET)
+        except Exception as e:
+            logger.warning("No se pudo verificar/crear bucket en MinIO: %s", e)
+            _minio_client = None
+    except Exception as e:
+        logger.warning("MinIO client no disponible: %s", e)
+        _minio_client = None
 
 
 class UploadResponse(BaseModel):
@@ -44,6 +69,13 @@ class EvalResponse(BaseModel):
 def _save_index(doc_dir: Path, index: dict):
     with (doc_dir / "index.json").open("w", encoding="utf-8") as f:
         json.dump(index, f, ensure_ascii=False, indent=2)
+    # upload index to MinIO if available
+    try:
+        if _minio_client is not None:
+            object_name = f"{doc_dir.name}/index.json"
+            _minio_client.fput_object(MINIO_BUCKET, object_name, str(doc_dir / "index.json"))
+    except Exception as e:
+        logger.warning("Failed to upload index.json to MinIO: %s", e)
 
 
 def _load_index(doc_dir: Path):
@@ -74,6 +106,21 @@ async def upload_pdf(file: UploadFile = File(...)):
     file_path = doc_dir / "file.pdf"
     content = await file.read()
     file_path.write_bytes(content)
+
+    # upload file to MinIO if available
+    minio_object = None
+    minio_url = None
+    if _minio_client is not None:
+        try:
+            object_name = f"{doc_id}/{file.filename}"
+            _minio_client.fput_object(MINIO_BUCKET, object_name, str(file_path))
+            try:
+                minio_url = _minio_client.presigned_get_object(MINIO_BUCKET, object_name, expires=timedelta(hours=24))
+            except Exception:
+                minio_url = None
+            minio_object = object_name
+        except Exception as e:
+            logger.warning("Error subiendo a MinIO: %s", e)
 
     # extract text using pypdf if available
     try:
@@ -110,6 +157,8 @@ async def upload_pdf(file: UploadFile = File(...)):
         "chunks": index_chunks,
         "embeddings_computed": False,
         "status": "stored",
+        "minio_object": minio_object,
+        "minio_url": minio_url,
     }
     _save_index(doc_dir, index)
 
@@ -146,138 +195,27 @@ async def get_document(doc_id: str):
 @router.get("/{doc_id}/file")
 async def download_file(doc_id: str):
     doc_dir = DATA_DIR / doc_id
+    # prefer MinIO presigned URL if present in index
+    try:
+        index = _load_index(doc_dir)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    if index.get("minio_url"):
+        return {"minio_url": index.get("minio_url")}
+
     file_path = doc_dir / "file.pdf"
     if not file_path.exists():
         raise HTTPException(status_code=404, detail="File not found")
     return FileResponse(str(file_path), filename=file_path.name, media_type='application/pdf')
 
 
-# Robust helpers to work with multiple SDK shapes
-def _extract_embedding_from_resp(resp):
-    if resp is None:
-        return None
-    # dict-like
-    if isinstance(resp, dict):
-        data = resp.get("data") or resp.get("embeddings") or resp.get("results") or []
-        if data and isinstance(data[0], dict):
-            return data[0].get("embedding") or data[0].get("vector") or data[0].get("values")
-        if "embedding" in resp:
-            return resp.get("embedding")
-    # object-like
-    if hasattr(resp, "data"):
-        data = getattr(resp, "data")
-        if data:
-            first = data[0]
-            if hasattr(first, "embedding"):
-                return getattr(first, "embedding")
-            if isinstance(first, dict) and "embedding" in first:
-                return first["embedding"]
-    if hasattr(resp, "embedding"):
-        return getattr(resp, "embedding")
-    # list/tuple of numbers
-    if isinstance(resp, (list, tuple)) and resp and all(isinstance(x, (int, float)) for x in resp):
-        return list(resp)
-    return resp
-
-
-def _call_embedding(genai, client, model, text):
-    errs = []
-    # 0) Prefer the newer models.embed_content API returning .embeddings[].values
-    try:
-        # lazy import types because not all SDKs expose it at top-level
-        try:
-            from google.genai import types as _types
-        except Exception:
-            _types = None
-
-        # client.models.embed_content
-        if client is not None and hasattr(client, "models") and hasattr(client.models, "embed_content"):
-            try:
-                cfg = None
-                if _types is not None:
-                    try:
-                        cfg = _types.EmbedContentConfig(task_type="SEMANTIC_SIMILARITY")
-                    except Exception:
-                        cfg = None
-                if cfg is not None:
-                    resp = client.models.embed_content(model=model, contents=[text], config=cfg)
-                else:
-                    resp = client.models.embed_content(model=model, contents=[text])
-                embeds = getattr(resp, "embeddings", None)
-                if embeds and len(embeds) > 0:
-                    first = embeds[0]
-                    # prefer .values attribute
-                    if hasattr(first, "values"):
-                        return list(getattr(first, "values"))
-                    if isinstance(first, dict) and "values" in first:
-                        return first["values"]
-                # fallback to generic extractor
-                return _extract_embedding_from_resp(resp)
-            except Exception as e:
-                errs.append(f"client.models.embed_content: {e}")
-
-        # try genai.models.embed_content (module-level)
-        if hasattr(genai, "models") and hasattr(genai.models, "embed_content"):
-            try:
-                cfg = None
-                if _types is not None:
-                    try:
-                        cfg = _types.EmbedContentConfig(task_type="SEMANTIC_SIMILARITY")
-                    except Exception:
-                        cfg = None
-                if cfg is not None:
-                    resp = genai.models.embed_content(model=model, contents=[text], config=cfg)
-                else:
-                    resp = genai.models.embed_content(model=model, contents=[text])
-                embeds = getattr(resp, "embeddings", None)
-                if embeds and len(embeds) > 0:
-                    first = embeds[0]
-                    if hasattr(first, "values"):
-                        return list(getattr(first, "values"))
-                    if isinstance(first, dict) and "values" in first:
-                        return first["values"]
-                return _extract_embedding_from_resp(resp)
-            except Exception as e:
-                errs.append(f"genai.models.embed_content: {e}")
-    except Exception as e:
-        errs.append(f"embed_content branch failed: {e}")
-
-    # 1) client.embeddings.create
-    try:
-        if client is not None and hasattr(client, "embeddings"):
-            resp = client.embeddings.create(model=model, input=text)
-            return _extract_embedding_from_resp(resp)
-    except Exception as e:
-        errs.append(f"client.embeddings.create: {e}")
-    # 2) genai.embeddings.create
-    try:
-        if hasattr(genai, "embeddings"):
-            resp = genai.embeddings.create(model=model, input=text)
-            return _extract_embedding_from_resp(resp)
-    except Exception as e:
-        errs.append(f"genai.embeddings.create: {e}")
-    # 3) genai.create_embeddings
-    try:
-        if hasattr(genai, "create_embeddings"):
-            resp = genai.create_embeddings(model=model, input=text)
-            return _extract_embedding_from_resp(resp)
-    except Exception as e:
-        errs.append(f"genai.create_embeddings: {e}")
-    # 4) client.create_embedding(s)
-    try:
-        if client is not None and hasattr(client, "create_embedding"):
-            resp = client.create_embedding(model=model, input=text)
-            return _extract_embedding_from_resp(resp)
-        if client is not None and hasattr(client, "create_embeddings"):
-            resp = client.create_embeddings(model=model, input=text)
-            return _extract_embedding_from_resp(resp)
-    except Exception as e:
-        errs.append(f"client.create_embedding(s): {e}")
-    raise RuntimeError("Embedding call failed; attempts: " + " | ".join(errs))
-
-
 @router.post("/{doc_id}/embeddings/compute")
 async def compute_embeddings(doc_id: str):
+    """
+    Calcula los embeddings para todos los chunks de un documento en un solo lote (batch).
+    Es más eficiente y robusto que el procesamiento individual.
+    """
     doc_dir = DATA_DIR / doc_id
     if not doc_dir.exists():
         raise HTTPException(status_code=404, detail="Document not found")
@@ -287,40 +225,66 @@ async def compute_embeddings(doc_id: str):
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="Index not found")
 
+    # 1. Recopilar todos los chunks que aún no tienen embedding
+    chunks_to_process = [chunk for chunk in index.get("chunks", []) if not chunk.get("embedding")]
+    
+    if not chunks_to_process:
+        return {"doc_id": doc_id, "status": "All chunks already have embeddings."}
+
+    texts_to_embed = [chunk["text"] for chunk in chunks_to_process]
+
+    # 2. Preparar la llamada al SDK de Gemini
     try:
         from google import genai
-    except Exception:
-        raise HTTPException(status_code=503, detail="google.genai SDK is not installed")
+    except ImportError:
+        raise HTTPException(status_code=503, detail="google.genai SDK no está instalado.")
 
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
-        raise HTTPException(status_code=503, detail="GEMINI_API_KEY not set")
+        raise HTTPException(status_code=503, detail="GEMINI_API_KEY no está configurada.")
+    
+    model_name = "gemini-embedding-001"
 
-    model = os.getenv("RAG_EMBEDDING_MODEL", "gemini-embedding-001")
-
-    client = None
-    try:
-        client = genai.Client()
-    except Exception:
+    def embed_batch():
+        """Función síncrona para ejecutar en un hilo separado."""
         try:
             genai.configure(api_key=api_key)
-            client = genai.Client()
-        except Exception:
-            client = None
-
-    for chunk in index.get("chunks", []):
-        if chunk.get("embedding"):
-            continue
-        try:
-            emb = await asyncio.to_thread(_call_embedding, genai, client, model, chunk["text"])
+            
+            # Realizar una única llamada para todos los textos
+            result = genai.embed_content(
+                model=model_name,
+                content=texts_to_embed,
+                task_type="RETRIEVAL_DOCUMENT"  # 'RETRIEVAL_DOCUMENT' es ideal para RAG
+            )
+            
+            return result['embedding']
         except Exception as e:
-            raise HTTPException(status_code=502, detail=f"Embedding error: {e}")
-        chunk["embedding"] = emb
+            logger.error(f"Error en la llamada batch a Gemini: {e}", exc_info=True)
+            raise RuntimeError(f"Gemini API call failed: {e}")
 
+    # 3. Ejecutar la llamada en lote en un hilo para no bloquear la aplicación
+    try:
+        embeddings_list = await asyncio.to_thread(embed_batch)
+    except RuntimeError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+
+    if len(embeddings_list) != len(chunks_to_process):
+        raise HTTPException(status_code=500, detail="Error: El número de embeddings devueltos no coincide con el número de chunks enviados.")
+
+    # 4. Asignar los embeddings a sus chunks correspondientes
+    for chunk, embedding in zip(chunks_to_process, embeddings_list):
+        chunk["embedding"] = embedding
+
+    # 5. Actualizar el índice y guardarlo
     index["embeddings_computed"] = True
     index["status"] = "embeddings_done"
     _save_index(doc_dir, index)
-    return {"doc_id": doc_id, "embeddings": len(index.get("chunks", []))}
+
+    return {
+        "doc_id": doc_id,
+        "status": "Embeddings computed successfully.",
+        "chunks_processed": len(chunks_to_process)
+    }
 
 
 @router.post("/{doc_id}/evaluate", response_model=EvalResponse)
@@ -339,32 +303,24 @@ async def evaluate_doc(doc_id: str, body: EvalRequest):
 
     try:
         import numpy as _np
-    except Exception:
-        raise HTTPException(status_code=503, detail="numpy not installed")
-
-    try:
         from google import genai
-    except Exception:
-        raise HTTPException(status_code=503, detail="google.genai SDK is not installed")
+    except ImportError:
+        raise HTTPException(status_code=503, detail="Dependencias (google.genai, numpy) no instaladas.")
 
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
-        raise HTTPException(status_code=503, detail="GEMINI_API_KEY not set")
-
-    model = os.getenv("RAG_EMBEDDING_MODEL", "gemini-embedding-001")
-
-    client = None
+        raise HTTPException(status_code=503, detail="GEMINI_API_KEY no está configurada.")
+    
+    genai.configure(api_key=api_key)
+    
     try:
-        client = genai.Client()
-    except Exception:
-        try:
-            genai.configure(api_key=api_key)
-            client = genai.Client()
-        except Exception:
-            client = None
-
-    try:
-        q_emb = await asyncio.to_thread(_call_embedding, genai, client, model, body.query)
+        # Generar embedding para la consulta (query)
+        result = genai.embed_content(
+            model="gemini-embedding-001",
+            content=body.query,
+            task_type="RETRIEVAL_QUERY" # Usar 'RETRIEVAL_QUERY' para las consultas
+        )
+        q_emb = result['embedding']
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"Embedding query failed: {e}")
 
