@@ -7,11 +7,14 @@ import uuid
 import json
 import os
 import asyncio
+import logging
 
 router = APIRouter(prefix="/grupo3-rag/documents", tags=["Documents"])
 
 DATA_DIR = Path("data/documents")
 DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+logger = logging.getLogger("documents")
 
 
 class UploadResponse(BaseModel):
@@ -149,6 +152,70 @@ async def download_file(doc_id: str):
     return FileResponse(str(file_path), filename=file_path.name, media_type='application/pdf')
 
 
+# Robust helpers to work with multiple SDK shapes
+def _extract_embedding_from_resp(resp):
+    if resp is None:
+        return None
+    # dict-like
+    if isinstance(resp, dict):
+        data = resp.get("data") or resp.get("embeddings") or resp.get("results") or []
+        if data and isinstance(data[0], dict):
+            return data[0].get("embedding") or data[0].get("vector") or data[0].get("values")
+        if "embedding" in resp:
+            return resp.get("embedding")
+    # object-like
+    if hasattr(resp, "data"):
+        data = getattr(resp, "data")
+        if data:
+            first = data[0]
+            if hasattr(first, "embedding"):
+                return getattr(first, "embedding")
+            if isinstance(first, dict) and "embedding" in first:
+                return first["embedding"]
+    if hasattr(resp, "embedding"):
+        return getattr(resp, "embedding")
+    # list/tuple of numbers
+    if isinstance(resp, (list, tuple)) and resp and all(isinstance(x, (int, float)) for x in resp):
+        return list(resp)
+    return resp
+
+
+def _call_embedding(genai, client, model, text):
+    errs = []
+    # 1) client.embeddings.create
+    try:
+        if client is not None and hasattr(client, "embeddings"):
+            resp = client.embeddings.create(model=model, input=text)
+            return _extract_embedding_from_resp(resp)
+    except Exception as e:
+        errs.append(f"client.embeddings.create: {e}")
+    # 2) genai.embeddings.create
+    try:
+        if hasattr(genai, "embeddings"):
+            resp = genai.embeddings.create(model=model, input=text)
+            return _extract_embedding_from_resp(resp)
+    except Exception as e:
+        errs.append(f"genai.embeddings.create: {e}")
+    # 3) genai.create_embeddings
+    try:
+        if hasattr(genai, "create_embeddings"):
+            resp = genai.create_embeddings(model=model, input=text)
+            return _extract_embedding_from_resp(resp)
+    except Exception as e:
+        errs.append(f"genai.create_embeddings: {e}")
+    # 4) client.create_embedding(s)
+    try:
+        if client is not None and hasattr(client, "create_embedding"):
+            resp = client.create_embedding(model=model, input=text)
+            return _extract_embedding_from_resp(resp)
+        if client is not None and hasattr(client, "create_embeddings"):
+            resp = client.create_embeddings(model=model, input=text)
+            return _extract_embedding_from_resp(resp)
+    except Exception as e:
+        errs.append(f"client.create_embedding(s): {e}")
+    raise RuntimeError("Embedding call failed; attempts: " + " | ".join(errs))
+
+
 @router.post("/{doc_id}/embeddings/compute")
 async def compute_embeddings(doc_id: str):
     doc_dir = DATA_DIR / doc_id
@@ -171,35 +238,21 @@ async def compute_embeddings(doc_id: str):
 
     model = os.getenv("RAG_EMBEDDING_MODEL", "gemini-embedding-001")
 
-    # create client
+    client = None
     try:
         client = genai.Client()
     except Exception:
-        # fallback: try configure
         try:
             genai.configure(api_key=api_key)
+            client = genai.Client()
         except Exception:
-            pass
-        client = genai.Client() if hasattr(genai, "Client") else genai
-
-    def _embed_text(text: str):
-        try:
-            resp = client.embeddings.create(model=model, input=text)
-            if isinstance(resp, dict):
-                data = resp.get("data") or []
-                if data and isinstance(data[0], dict):
-                    return data[0].get("embedding")
-            if hasattr(resp, "embedding"):
-                return resp.embedding
-            return resp
-        except Exception as e:
-            raise RuntimeError(f"Embedding call failed: {e}")
+            client = None
 
     for chunk in index.get("chunks", []):
         if chunk.get("embedding"):
             continue
         try:
-            emb = _embed_text(chunk["text"])
+            emb = await asyncio.to_thread(_call_embedding, genai, client, model, chunk["text"])
         except Exception as e:
             raise HTTPException(status_code=502, detail=f"Embedding error: {e}")
         chunk["embedding"] = emb
@@ -238,34 +291,22 @@ async def evaluate_doc(doc_id: str, body: EvalRequest):
     if not api_key:
         raise HTTPException(status_code=503, detail="GEMINI_API_KEY not set")
 
+    model = os.getenv("RAG_EMBEDDING_MODEL", "gemini-embedding-001")
+
+    client = None
     try:
         client = genai.Client()
     except Exception:
         try:
             genai.configure(api_key=api_key)
+            client = genai.Client()
         except Exception:
-            pass
-        client = genai.Client() if hasattr(genai, "Client") else genai
-
-    model = os.getenv("RAG_EMBEDDING_MODEL", "gemini-embedding-001")
-
-    def _embed_query(text: str):
-        try:
-            resp = client.embeddings.create(model=model, input=text)
-            if isinstance(resp, dict):
-                data = resp.get("data") or []
-                if data and isinstance(data[0], dict):
-                    return data[0].get("embedding")
-            if hasattr(resp, "embedding"):
-                return resp.embedding
-            return resp
-        except Exception as e:
-            raise RuntimeError(f"Embedding query failed: {e}")
+            client = None
 
     try:
-        q_emb = _embed_query(body.query)
+        q_emb = await asyncio.to_thread(_call_embedding, genai, client, model, body.query)
     except Exception as e:
-        raise HTTPException(status_code=502, detail=str(e))
+        raise HTTPException(status_code=502, detail=f"Embedding query failed: {e}")
 
     hits = []
     for ch in index.get("chunks", []):
@@ -286,7 +327,16 @@ async def evaluate_doc(doc_id: str, body: EvalRequest):
             for h in hits_sorted:
                 prompt_parts.append(f"- {h['text']}\n")
             prompt = "\n".join(prompt_parts) + "\n\nProvide a short evaluation/answer."
-            resp = client.models.generate_content(
+
+            gen_client = client
+            if gen_client is None:
+                try:
+                    gen_client = genai.Client()
+                except Exception:
+                    genai.configure(api_key=api_key)
+                    gen_client = genai.Client()
+
+            resp = gen_client.models.generate_content(
                 model=os.getenv("RAG_LLM_MODEL", "gemini-2.5-flash"),
                 contents=prompt,
             )
