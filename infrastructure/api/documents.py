@@ -212,10 +212,7 @@ async def download_file(doc_id: str):
 
 @router.post("/{doc_id}/embeddings/compute")
 async def compute_embeddings(doc_id: str):
-    """
-    Calcula los embeddings para todos los chunks de un documento en un solo lote (batch).
-    Es más eficiente y robusto que el procesamiento individual.
-    """
+    """Calcula embeddings de todos los chunks en lotes usando el SDK de Gemini."""
     doc_dir = DATA_DIR / doc_id
     if not doc_dir.exists():
         raise HTTPException(status_code=404, detail="Document not found")
@@ -225,15 +222,10 @@ async def compute_embeddings(doc_id: str):
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="Index not found")
 
-    # 1. Recopilar todos los chunks que aún no tienen embedding
-    chunks_to_process = [chunk for chunk in index.get("chunks", []) if not chunk.get("embedding")]
-    
-    if not chunks_to_process:
+    pending_chunks = [chunk for chunk in index.get("chunks", []) if not chunk.get("embedding")]
+    if not pending_chunks:
         return {"doc_id": doc_id, "status": "All chunks already have embeddings."}
 
-    texts_to_embed = [chunk["text"] for chunk in chunks_to_process]
-
-    # 2. Preparar la llamada al SDK de Gemini
     try:
         from google import genai
     except ImportError:
@@ -242,49 +234,105 @@ async def compute_embeddings(doc_id: str):
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
         raise HTTPException(status_code=503, detail="GEMINI_API_KEY no está configurada.")
-    
+
+    texts = [chunk["text"] for chunk in pending_chunks]
+    batch_size = int(os.getenv("EMBED_BATCH_SIZE", "32"))
     model_name = "gemini-embedding-001"
 
-    def embed_batch():
-        """Función síncrona para ejecutar en un hilo separado."""
+    def run_batches():
+        genai.configure(api_key=api_key)
+        client = None
         try:
-            genai.configure(api_key=api_key)
-            
-            # Realizar una única llamada para todos los textos
-            result = genai.embed_content(
-                model=model_name,
-                content=texts_to_embed,
-                task_type="RETRIEVAL_DOCUMENT"  # 'RETRIEVAL_DOCUMENT' es ideal para RAG
-            )
-            
-            return result['embedding']
-        except Exception as e:
-            logger.error(f"Error en la llamada batch a Gemini: {e}", exc_info=True)
-            raise RuntimeError(f"Gemini API call failed: {e}")
+            client = genai.Client()
+        except Exception:
+            client = None
 
-    # 3. Ejecutar la llamada en lote en un hilo para no bloquear la aplicación
+        embed_cfg = None
+        try:
+            from google.genai import types as genai_types  # type: ignore
+            embed_cfg = genai_types.EmbedContentConfig(task_type="SEMANTIC_SIMILARITY")
+        except Exception:
+            embed_cfg = None
+
+        results: List[List[float]] = []
+        for start in range(0, len(texts), batch_size):
+            batch = texts[start : start + batch_size]
+            last_error = None
+
+            # Prefer client.models.embed_content si está disponible
+            if client is not None and hasattr(client, "models") and hasattr(client.models, "embed_content"):
+                try:
+                    if embed_cfg is not None:
+                        resp = client.models.embed_content(model=model_name, contents=batch, config=embed_cfg)
+                    else:
+                        resp = client.models.embed_content(model=model_name, contents=batch)
+
+                    embeddings = getattr(resp, "embeddings", None) or (resp.get("embeddings") if isinstance(resp, dict) else None)
+                    if not embeddings:
+                        raise RuntimeError("Respuesta sin embeddings")
+
+                    for emb in embeddings:
+                        values = getattr(emb, "values", None) or (emb.get("values") if isinstance(emb, dict) else None)
+                        if values is None:
+                            values = getattr(emb, "embedding", None) or (emb.get("embedding") if isinstance(emb, dict) else None)
+                        if values is None:
+                            raise RuntimeError("Objeto embedding sin valores")
+                        results.append(list(values))
+                    continue
+                except Exception as e:  # pragma: no cover
+                    last_error = e
+                    logger.debug("client.models.embed_content falló: %s", e, exc_info=True)
+
+            # Fallback: genai.embed_content (algunas versiones sólo aceptan 'content')
+            try:
+                try:
+                    resp2 = genai.embed_content(model=model_name, contents=batch, task_type="SEMANTIC_SIMILARITY")
+                except TypeError:
+                    resp2 = genai.embed_content(model=model_name, content=batch, task_type="RETRIEVAL_DOCUMENT")
+
+                emb_list = (
+                    resp2.get("embeddings") if isinstance(resp2, dict) else getattr(resp2, "embeddings", None)
+                ) or (
+                    resp2.get("embedding") if isinstance(resp2, dict) else getattr(resp2, "embedding", None)
+                )
+                if not emb_list:
+                    raise RuntimeError("Respuesta sin embeddings (fallback)")
+
+                # Si emb_list es una sola embedding, normalizamos a lista
+                if isinstance(emb_list, dict) or hasattr(emb_list, "values"):
+                    emb_list = [emb_list]
+
+                for emb in emb_list:
+                    if isinstance(emb, dict):
+                        values = emb.get("values") or emb.get("embedding") or emb.get("value")
+                    else:
+                        values = getattr(emb, "values", None) or getattr(emb, "embedding", None)
+                    if values is None:
+                        raise RuntimeError("Objeto embedding sin valores (fallback)")
+                    results.append(list(values))
+            except Exception as e2:  # pragma: no cover
+                msg = f"Fallo obteniendo embeddings (primario: {last_error}; fallback: {e2})"
+                logger.error(msg)
+                raise RuntimeError(msg)
+
+        return results
+
     try:
-        embeddings_list = await asyncio.to_thread(embed_batch)
-    except RuntimeError as e:
-        raise HTTPException(status_code=502, detail=str(e))
+        embeddings = await asyncio.to_thread(run_batches)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
 
-    if len(embeddings_list) != len(chunks_to_process):
-        raise HTTPException(status_code=500, detail="Error: El número de embeddings devueltos no coincide con el número de chunks enviados.")
+    if len(embeddings) != len(pending_chunks):
+        raise HTTPException(status_code=500, detail="Mismatch entre embeddings devueltos y chunks enviados")
 
-    # 4. Asignar los embeddings a sus chunks correspondientes
-    for chunk, embedding in zip(chunks_to_process, embeddings_list):
-        chunk["embedding"] = embedding
+    for chunk, vector in zip(pending_chunks, embeddings):
+        chunk["embedding"] = vector
 
-    # 5. Actualizar el índice y guardarlo
     index["embeddings_computed"] = True
     index["status"] = "embeddings_done"
     _save_index(doc_dir, index)
 
-    return {
-        "doc_id": doc_id,
-        "status": "Embeddings computed successfully.",
-        "chunks_processed": len(chunks_to_process)
-    }
+    return {"doc_id": doc_id, "status": "Embeddings computed successfully.", "chunks_processed": len(pending_chunks)}
 
 
 @router.post("/{doc_id}/evaluate", response_model=EvalResponse)
@@ -313,16 +361,43 @@ async def evaluate_doc(doc_id: str, body: EvalRequest):
     
     genai.configure(api_key=api_key)
     
+    q_emb: Optional[List[float]] = None
+    gen_client = None
     try:
-        # Generar embedding para la consulta (query)
-        result = genai.embed_content(
-            model="gemini-embedding-001",
-            content=body.query,
-            task_type="RETRIEVAL_QUERY" # Usar 'RETRIEVAL_QUERY' para las consultas
-        )
-        q_emb = result['embedding']
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=f"Embedding query failed: {e}")
+        gen_client = genai.Client()
+    except Exception:
+        gen_client = None
+
+    try:
+        from google.genai import types as genai_types  # type: ignore
+        query_cfg = genai_types.EmbedContentConfig(task_type="SEMANTIC_SIMILARITY")
+    except Exception:
+        query_cfg = None
+
+    if gen_client is not None and hasattr(gen_client, "models") and hasattr(gen_client.models, "embed_content"):
+        try:
+            if query_cfg is not None:
+                resp_q = gen_client.models.embed_content(model="gemini-embedding-001", contents=[body.query], config=query_cfg)
+            else:
+                resp_q = gen_client.models.embed_content(model="gemini-embedding-001", contents=[body.query])
+            embeddings = getattr(resp_q, "embeddings", None) or (resp_q.get("embeddings") if isinstance(resp_q, dict) else None)
+            if embeddings:
+                first = embeddings[0]
+                q_emb = getattr(first, "values", None) or (first.get("values") if isinstance(first, dict) else None)
+                if q_emb is None:
+                    q_emb = getattr(first, "embedding", None) or (first.get("embedding") if isinstance(first, dict) else None)
+        except Exception as e:
+            logger.debug("client.models.embed_content para query falló: %s", e, exc_info=True)
+
+    if q_emb is None:
+        try:
+            resp_q2 = genai.embed_content(model="gemini-embedding-001", content=body.query, task_type="RETRIEVAL_QUERY")
+            q_emb = resp_q2.get("embedding") if isinstance(resp_q2, dict) else getattr(resp_q2, "embedding", None)
+        except Exception as e:
+            raise HTTPException(status_code=502, detail=f"Embedding query failed: {e}")
+
+    if q_emb is None:
+        raise HTTPException(status_code=502, detail="No se pudo obtener embedding para la query")
 
     hits = []
     for ch in index.get("chunks", []):
@@ -344,15 +419,15 @@ async def evaluate_doc(doc_id: str, body: EvalRequest):
                 prompt_parts.append(f"- {h['text']}\n")
             prompt = "\n".join(prompt_parts) + "\n\nProvide a short evaluation/answer."
 
-            gen_client = client
-            if gen_client is None:
+            llm_client = gen_client
+            if llm_client is None:
                 try:
-                    gen_client = genai.Client()
+                    llm_client = genai.Client()
                 except Exception:
                     genai.configure(api_key=api_key)
-                    gen_client = genai.Client()
+                    llm_client = genai.Client()
 
-            resp = gen_client.models.generate_content(
+            resp = llm_client.models.generate_content(
                 model=os.getenv("RAG_LLM_MODEL", "gemini-2.5-flash"),
                 contents=prompt,
             )
