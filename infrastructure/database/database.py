@@ -1,3 +1,5 @@
+import logging
+
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, declarative_base
 
@@ -8,6 +10,7 @@ Base = declarative_base()
 
 _engine = None
 _SessionLocal = None
+logger = logging.getLogger("infrastructure.database")
 
 
 def _ensure_engine():
@@ -22,6 +25,16 @@ def _ensure_engine():
     _engine = create_engine(database_url, pool_pre_ping=True)
     _SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=_engine)
     return _engine
+
+
+def try_configure_engine() -> bool:
+    """Intenta inicializar el motor sin propagar excepciones críticas."""
+    try:
+        _ensure_engine()
+        return True
+    except Exception as exc:  # pragma: no cover - logging only
+        logger.warning("No se pudo inicializar la base de datos: %s", exc)
+        return False
 
 
 def _get_session_factory():

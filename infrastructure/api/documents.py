@@ -22,9 +22,13 @@ logger = logging.getLogger("documents")
 
 from infrastructure.config import settings
 from infrastructure.database import models
-from infrastructure.database.database import get_db
+from infrastructure.database.database import get_db, try_configure_engine
 
 USE_DB_BACKEND = settings.STORE_DOCUMENTS_IN_DB
+if USE_DB_BACKEND and not try_configure_engine():
+    logger.warning("DB backend deshabilitado: no se pudo establecer conexión inicial. Usando almacenamiento basado en archivos.")
+    USE_DB_BACKEND = False
+
 VECTOR_DIMENSION = 768
 DB_SESSION_DEP = Depends(get_db) if USE_DB_BACKEND else None
 
