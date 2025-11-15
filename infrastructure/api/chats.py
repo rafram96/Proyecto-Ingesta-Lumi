@@ -1,0 +1,202 @@
+"""Routers para exponer el historial de chats alumno ↔︎ profesor."""
+from __future__ import annotations
+
+from datetime import datetime
+from typing import List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from infrastructure.database.database import get_db
+from infrastructure.database import models
+from infrastructure.database.chat_repository import (
+    ChatAccessError,
+    ChatNotFoundError,
+    append_message,
+    create_conversation,
+    get_conversation,
+    list_conversations_for_teacher,
+    list_messages,
+)
+
+router = APIRouter(prefix="/grupo3-rag/chats", tags=["Chats"])
+
+
+class ConversationCreateRequest(BaseModel):
+    titulo: Optional[str] = None
+
+
+class ConversationResponse(BaseModel):
+    conversacion_id: int
+    estudiante_id: int
+    fecha_inicio: datetime
+    ultima_interaccion: datetime
+    titulo_resumen: Optional[str] = None
+
+    @classmethod
+    def from_model(cls, conversation: models.Conversacion) -> "ConversationResponse":
+        return cls(
+            conversacion_id=conversation.conversacion_id,
+            estudiante_id=conversation.estudiante_id,
+            fecha_inicio=conversation.fecha_inicio,
+            ultima_interaccion=conversation.ultima_interaccion,
+            titulo_resumen=conversation.titulo_resumen,
+        )
+
+
+class MessageCreateRequest(BaseModel):
+    remitente: models.RemitenteEnum
+    texto: str
+    tokens_consumidos_llm: Optional[int] = 0
+    referencias_rag: Optional[dict] = None
+    latencia_ms: Optional[int] = None
+    num_chunks_utilizados: Optional[int] = None
+    score_promedio_referencias: Optional[float] = None
+
+
+class MessageResponse(BaseModel):
+    mensaje_id: int
+    conversacion_id: int
+    remitente: models.RemitenteEnum
+    texto_mensaje: str
+    fecha_envio: datetime
+    tokens_consumidos_llm: Optional[int]
+    referencias_rag: Optional[dict]
+    latencia_ms: Optional[int]
+    num_chunks_utilizados: Optional[int]
+    score_promedio_referencas: Optional[float]
+
+    @classmethod
+    def from_model(cls, message: models.ChatMensaje) -> "MessageResponse":
+        return cls(
+            mensaje_id=message.mensaje_id,
+            conversacion_id=message.conversacion_id,
+            remitente=message.remitente,
+            texto_mensaje=message.texto_mensaje,
+            fecha_envio=message.fecha_envio,
+            tokens_consumidos_llm=message.tokens_consumidos_llm,
+            referencias_rag=message.referencias_rag_jsonb,
+            latencia_ms=message.latencia_ms,
+            num_chunks_utilizados=message.num_chunks_utilizados,
+            score_promedio_referencas=message.score_promedio_referencas,
+        )
+
+
+class ConversationDetailResponse(BaseModel):
+    conversacion: ConversationResponse
+    mensajes: List[MessageResponse]
+
+
+def _handle_repo_errors(exc: Exception):
+    if isinstance(exc, ChatAccessError):
+        raise HTTPException(status_code=403, detail=str(exc))
+    if isinstance(exc, ChatNotFoundError):
+        raise HTTPException(status_code=404, detail=str(exc))
+    raise HTTPException(status_code=500, detail="Error inesperado en el historial de chats")
+
+
+@router.post(
+    "/teachers/{teacher_id}/students/{student_id}/conversations",
+    response_model=ConversationResponse,
+)
+def create_conversation_route(
+    teacher_id: int,
+    student_id: int,
+    payload: ConversationCreateRequest,
+    db: Session = Depends(get_db),
+):
+    try:
+        conversation = create_conversation(
+            db,
+            teacher_id=teacher_id,
+            student_id=student_id,
+            titulo=payload.titulo,
+        )
+        return ConversationResponse.from_model(conversation)
+    except Exception as exc:  # pragma: no cover - FastAPI handles responses
+        _handle_repo_errors(exc)
+
+
+@router.get(
+    "/teachers/{teacher_id}/students/{student_id}/conversations",
+    response_model=List[ConversationResponse],
+)
+def list_conversations_route(
+    teacher_id: int,
+    student_id: int,
+    limit: int = Query(20, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+):
+    try:
+        conversations = list_conversations_for_teacher(
+            db,
+            teacher_id=teacher_id,
+            student_id=student_id,
+            limit=limit,
+            offset=offset,
+        )
+        return [ConversationResponse.from_model(conv) for conv in conversations]
+    except Exception as exc:  # pragma: no cover
+        _handle_repo_errors(exc)
+
+
+@router.post(
+    "/teachers/{teacher_id}/conversations/{conversation_id}/messages",
+    response_model=MessageResponse,
+)
+def append_message_route(
+    teacher_id: int,
+    conversation_id: int,
+    payload: MessageCreateRequest,
+    db: Session = Depends(get_db),
+):
+    try:
+        # Garantiza que la conversación pertenece al profesor
+        get_conversation(db, teacher_id=teacher_id, conversation_id=conversation_id)
+        message = append_message(
+            db,
+            conversation_id=conversation_id,
+            remitente=payload.remitente,
+            texto=payload.texto,
+            tokens_consumidos_llm=payload.tokens_consumidos_llm,
+            referencias_rag=payload.referencias_rag,
+            latencia_ms=payload.latencia_ms,
+            num_chunks_utilizados=payload.num_chunks_utilizados,
+            score_promedio_referencias=payload.score_promedio_referencias,
+        )
+        return MessageResponse.from_model(message)
+    except Exception as exc:  # pragma: no cover
+        _handle_repo_errors(exc)
+
+
+@router.get(
+    "/teachers/{teacher_id}/conversations/{conversation_id}",
+    response_model=ConversationDetailResponse,
+)
+def conversation_detail_route(
+    teacher_id: int,
+    conversation_id: int,
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+):
+    try:
+        conversation = get_conversation(
+            db,
+            teacher_id=teacher_id,
+            conversation_id=conversation_id,
+        )
+        messages = list_messages(
+            db,
+            conversation_id=conversation_id,
+            limit=limit,
+            offset=offset,
+        )
+        return ConversationDetailResponse(
+            conversacion=ConversationResponse.from_model(conversation),
+            mensajes=[MessageResponse.from_model(msg) for msg in messages],
+        )
+    except Exception as exc:  # pragma: no cover
+        _handle_repo_errors(exc)

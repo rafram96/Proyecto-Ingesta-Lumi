@@ -11,6 +11,7 @@ import logging
 from datetime import timedelta
 
 router = APIRouter(prefix="/grupo3-rag/documents", tags=["Documents"])
+professor_router = APIRouter(prefix="/teachers", tags=["Documents - Profesores"])
 
 DATA_DIR = Path("data/documents")
 DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -283,37 +284,39 @@ async def compute_embeddings(doc_id: str):
                     last_error = e
                     logger.debug("client.models.embed_content falló: %s", e, exc_info=True)
 
-            # Fallback: genai.embed_content (algunas versiones sólo aceptan 'content')
+            # Fallback: llamar embed_content por cada texto para maximizar compatibilidad
             try:
-                try:
-                    resp2 = genai.embed_content(model=model_name, contents=batch, task_type="SEMANTIC_SIMILARITY")
-                except TypeError:
-                    resp2 = genai.embed_content(model=model_name, content=batch, task_type="RETRIEVAL_DOCUMENT")
+                for text in batch:
+                    resp2 = None
+                    try:
+                        resp2 = genai.embed_content(
+                            model=model_name,
+                            content=text,
+                            task_type="RETRIEVAL_DOCUMENT",
+                        )
+                    except TypeError:
+                        resp2 = genai.embed_content(
+                            model=model_name,
+                            contents=[text],
+                            task_type="SEMANTIC_SIMILARITY",
+                        )
 
-                emb_list = (
-                    resp2.get("embeddings") if isinstance(resp2, dict) else getattr(resp2, "embeddings", None)
-                ) or (
-                    resp2.get("embedding") if isinstance(resp2, dict) else getattr(resp2, "embedding", None)
-                )
-                if not emb_list:
-                    raise RuntimeError("Respuesta sin embeddings (fallback)")
-
-                # Si emb_list es una sola embedding, normalizamos a lista
-                if isinstance(emb_list, dict) or hasattr(emb_list, "values"):
-                    emb_list = [emb_list]
-
-                for emb in emb_list:
-                    if isinstance(emb, dict):
-                        values = emb.get("values") or emb.get("embedding") or emb.get("value")
+                    if isinstance(resp2, dict):
+                        vector = resp2.get("embedding") or resp2.get("values")
                     else:
-                        values = getattr(emb, "values", None) or getattr(emb, "embedding", None)
-                    if values is None:
-                        raise RuntimeError("Objeto embedding sin valores (fallback)")
-                    results.append(list(values))
+                        vector = getattr(resp2, "embedding", None) or getattr(resp2, "values", None)
+
+                    if not vector:
+                        raise RuntimeError(f"Gemini no devolvió embedding (fallback). Resp: {resp2!r}")
+
+                    results.append(list(vector))
             except Exception as e2:  # pragma: no cover
                 msg = f"Fallo obteniendo embeddings (primario: {last_error}; fallback: {e2})"
                 logger.error(msg)
                 raise RuntimeError(msg)
+
+        if not results:
+            raise RuntimeError("Gemini devolvió 0 embeddings en todo el proceso")
 
         return results
 
@@ -442,3 +445,38 @@ async def evaluate_doc(doc_id: str, body: EvalRequest):
 
     hits_out = [EvalHit(chunk_id=h["chunk_id"], text=h["text"], score=h["score"]) for h in hits_sorted]
     return EvalResponse(doc_id=doc_id, hits=hits_out, evaluation=eval_text)
+
+
+# --- Role-specific wrappers -------------------------------------------------
+
+@professor_router.post("/documents/upload", response_model=UploadResponse)
+async def professor_upload_pdf(file: UploadFile = File(...)):
+    return await upload_pdf(file)
+
+
+@professor_router.get("/documents")
+async def professor_list_documents():
+    return await list_documents()
+
+
+@professor_router.get("/documents/{doc_id}")
+async def professor_get_document(doc_id: str):
+    return await get_document(doc_id)
+
+
+@professor_router.get("/documents/{doc_id}/file")
+async def professor_download_file(doc_id: str):
+    return await download_file(doc_id)
+
+
+@professor_router.post("/documents/{doc_id}/embeddings/compute")
+async def professor_compute_embeddings(doc_id: str):
+    return await compute_embeddings(doc_id)
+
+
+@professor_router.post("/documents/{doc_id}/evaluate", response_model=EvalResponse)
+async def professor_evaluate_doc(doc_id: str, body: EvalRequest):
+    return await evaluate_doc(doc_id, body)
+
+
+router.include_router(professor_router)
