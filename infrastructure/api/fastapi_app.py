@@ -155,6 +155,13 @@ except Exception:
     logger = logging.getLogger(__name__)
     logger.warning("Could not include chats router: chats module missing or has errors")
 
+try:
+    from infrastructure.api.evaluations import router as evaluations_router
+    app.include_router(evaluations_router)
+except Exception:
+    logger = logging.getLogger(__name__)
+    logger.warning("Could not include evaluations router: module missing or has errors")
+
 
 if __name__ == "__main__":
     import uvicorn

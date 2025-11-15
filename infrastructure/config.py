@@ -29,6 +29,9 @@ class Settings(BaseSettings):
     # Tesseract
     TESSERACT_LANG: str = "spa"
 
+    # Document storage backend
+    STORE_DOCUMENTS_IN_DB: bool = False
+
     class Config:
         env_file = ".env.local"
         case_sensitive = False
