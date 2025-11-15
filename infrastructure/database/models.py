@@ -128,11 +128,6 @@ class Documento(Base):
     url: Mapped[str] = mapped_column(Text, unique=True, nullable=False) # UNIQUE y Formato URL válido
     fecha_subida: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), default=datetime.utcnow)
     profesor_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("profesor.profesor_id"), nullable=False) # Relación con el profesor que subió
-    doc_key: Mapped[Optional[str]] = mapped_column(String(64), unique=True, nullable=True)
-    storage_path: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    minio_object: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    status: Mapped[Optional[str]] = mapped_column(String(50), default="stored")
-    embeddings_computed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
     profesor: Mapped["Profesor"] = relationship("Profesor", back_populates="documentos_subidos")
     chunks: Mapped[List["Chunk"]] = relationship("Chunk", back_populates="documento")
@@ -148,8 +143,6 @@ class Chunk(Base):
     embedding: Mapped[List[float]] = mapped_column(Vector(768), nullable=False) # **IMPORTANTE: Usar Vector de pgvector**
     pagina_origen: Mapped[Optional[int]] = mapped_column(Integer)
     indice_en_documento: Mapped[Optional[int]] = mapped_column(Integer)
-    section_label: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
-    embedding_ready: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
     documento: Mapped["Documento"] = relationship("Documento", back_populates="chunks")
     chat_mensajes: Mapped[List["ChatMensaje"]] = relationship("ChatMensaje", secondary="chat_mensaje_referencias_rag", back_populates="referencias_chunks")
