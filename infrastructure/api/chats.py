@@ -15,8 +15,11 @@ from infrastructure.database.chat_repository import (
     ChatNotFoundError,
     append_message,
     create_conversation,
+    create_conversation_for_student,
     get_conversation,
+    get_conversation_for_student,
     list_conversations_for_teacher,
+    list_conversations_for_student,
     list_messages,
 )
 
@@ -138,6 +141,111 @@ def list_conversations_route(
             offset=offset,
         )
         return [ConversationResponse.from_model(conv) for conv in conversations]
+    except Exception as exc:  # pragma: no cover
+        _handle_repo_errors(exc)
+
+
+@router.post(
+    "/students/{student_id}/conversations",
+    response_model=ConversationResponse,
+)
+def student_create_conversation_route(
+    student_id: int,
+    payload: ConversationCreateRequest,
+    db: Session = Depends(get_db),
+):
+    try:
+        conversation = create_conversation_for_student(
+            db,
+            student_id=student_id,
+            titulo=payload.titulo,
+        )
+        return ConversationResponse.from_model(conversation)
+    except Exception as exc:  # pragma: no cover
+        _handle_repo_errors(exc)
+
+
+@router.get(
+    "/students/{student_id}/conversations",
+    response_model=List[ConversationResponse],
+)
+def student_list_conversations_route(
+    student_id: int,
+    limit: int = Query(20, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+):
+    try:
+        conversations = list_conversations_for_student(
+            db,
+            student_id=student_id,
+            limit=limit,
+            offset=offset,
+        )
+        return [ConversationResponse.from_model(conv) for conv in conversations]
+    except Exception as exc:  # pragma: no cover
+        _handle_repo_errors(exc)
+
+
+@router.get(
+    "/students/{student_id}/conversations/{conversation_id}",
+    response_model=ConversationDetailResponse,
+)
+def student_conversation_detail_route(
+    student_id: int,
+    conversation_id: int,
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+):
+    try:
+        conversation = get_conversation_for_student(
+            db,
+            student_id=student_id,
+            conversation_id=conversation_id,
+        )
+        messages = list_messages(
+            db,
+            conversation_id=conversation_id,
+            limit=limit,
+            offset=offset,
+        )
+        return ConversationDetailResponse(
+            conversacion=ConversationResponse.from_model(conversation),
+            mensajes=[MessageResponse.from_model(msg) for msg in messages],
+        )
+    except Exception as exc:  # pragma: no cover
+        _handle_repo_errors(exc)
+
+
+@router.post(
+    "/students/{student_id}/conversations/{conversation_id}/messages",
+    response_model=MessageResponse,
+)
+def student_append_message_route(
+    student_id: int,
+    conversation_id: int,
+    payload: MessageCreateRequest,
+    db: Session = Depends(get_db),
+):
+    try:
+        get_conversation_for_student(
+            db,
+            student_id=student_id,
+            conversation_id=conversation_id,
+        )
+        message = append_message(
+            db,
+            conversation_id=conversation_id,
+            remitente=payload.remitente,
+            texto=payload.texto,
+            tokens_consumidos_llm=payload.tokens_consumidos_llm,
+            referencias_rag=payload.referencias_rag,
+            latencia_ms=payload.latencia_ms,
+            num_chunks_utilizados=payload.num_chunks_utilizados,
+            score_promedio_referencias=payload.score_promedio_referencias,
+        )
+        return MessageResponse.from_model(message)
     except Exception as exc:  # pragma: no cover
         _handle_repo_errors(exc)
 

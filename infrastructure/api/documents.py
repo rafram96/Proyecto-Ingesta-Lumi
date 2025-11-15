@@ -23,6 +23,7 @@ MINIO_ACCESS_KEY = os.getenv("MINIO_ACCESS_KEY")
 MINIO_SECRET_KEY = os.getenv("MINIO_SECRET_KEY")
 MINIO_BUCKET = os.getenv("MINIO_BUCKET", "rag-documents")
 MINIO_SECURE = os.getenv("MINIO_SECURE", "true").lower() in ("1", "true", "yes")
+AUTO_EMBED_ON_UPLOAD = os.getenv("AUTO_EMBED_ON_UPLOAD", "false").lower() in ("1", "true", "yes")
 
 _minio_client = None
 if MINIO_ENDPOINT and MINIO_ACCESS_KEY and MINIO_SECRET_KEY:
@@ -162,7 +163,15 @@ async def upload_pdf(file: UploadFile = File(...)):
     }
     _save_index(doc_dir, index)
 
-    return UploadResponse(doc_id=doc_id, chunks=len(chunks), status="stored")
+    status_out = "stored"
+    if AUTO_EMBED_ON_UPLOAD and index_chunks:
+        try:
+            await compute_embeddings(doc_id)
+            status_out = "embeddings_done"
+        except HTTPException as exc:  # pragma: no cover
+            logger.warning("Auto compute embeddings falló para %s: %s", doc_id, exc.detail)
+
+    return UploadResponse(doc_id=doc_id, chunks=len(chunks), status=status_out)
 
 
 @router.get("/")
