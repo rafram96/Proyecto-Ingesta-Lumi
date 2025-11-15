@@ -11,7 +11,6 @@ import logging
 from datetime import timedelta
 
 router = APIRouter(prefix="/grupo3-rag/documents", tags=["Documents"])
-professor_router = APIRouter(prefix="/teachers", tags=["Documents - Profesores"])
 
 DATA_DIR = Path("data/documents")
 DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -447,36 +446,3 @@ async def evaluate_doc(doc_id: str, body: EvalRequest):
     return EvalResponse(doc_id=doc_id, hits=hits_out, evaluation=eval_text)
 
 
-# --- Role-specific wrappers -------------------------------------------------
-
-@professor_router.post("/documents/upload", response_model=UploadResponse)
-async def professor_upload_pdf(file: UploadFile = File(...)):
-    return await upload_pdf(file)
-
-
-@professor_router.get("/documents")
-async def professor_list_documents():
-    return await list_documents()
-
-
-@professor_router.get("/documents/{doc_id}")
-async def professor_get_document(doc_id: str):
-    return await get_document(doc_id)
-
-
-@professor_router.get("/documents/{doc_id}/file")
-async def professor_download_file(doc_id: str):
-    return await download_file(doc_id)
-
-
-@professor_router.post("/documents/{doc_id}/embeddings/compute")
-async def professor_compute_embeddings(doc_id: str):
-    return await compute_embeddings(doc_id)
-
-
-@professor_router.post("/documents/{doc_id}/evaluate", response_model=EvalResponse)
-async def professor_evaluate_doc(doc_id: str, body: EvalRequest):
-    return await evaluate_doc(doc_id, body)
-
-
-router.include_router(professor_router)
