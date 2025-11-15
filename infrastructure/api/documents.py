@@ -250,12 +250,10 @@ async def compute_embeddings(doc_id: str):
         model_name = "gemini-embedding-001"
 
         def run_batches():
-            genai.configure(api_key=api_key)
-            client = None
             try:
-                client = genai.Client()
-            except Exception:
-                client = None
+                client = genai.Client(api_key=api_key)
+            except Exception as exc:
+                raise RuntimeError(f"No se pudo crear genai.Client: {exc}")
 
             embed_cfg = None
             try:
@@ -264,13 +262,26 @@ async def compute_embeddings(doc_id: str):
             except Exception:
                 embed_cfg = None
 
+            def _extract_single_embedding(resp):
+                embeddings_obj = getattr(resp, "embeddings", None)
+                if embeddings_obj:
+                    first = embeddings_obj[0] if isinstance(embeddings_obj, (list, tuple)) else embeddings_obj
+                    vector = getattr(first, "values", None) or getattr(first, "embedding", None)
+                    if vector is not None:
+                        return vector
+                if isinstance(resp, dict):
+                    vector = resp.get("embedding") or resp.get("values")
+                    if vector is not None:
+                        return vector
+                return getattr(resp, "embedding", None) or getattr(resp, "values", None)
+
             results: List[List[float]] = []
             for start in range(0, len(texts), batch_size):
                 batch = texts[start : start + batch_size]
                 last_error = None
 
                 # Prefer client.models.embed_content si está disponible
-                if client is not None and hasattr(client, "models") and hasattr(client.models, "embed_content"):
+                if hasattr(client, "models") and hasattr(client.models, "embed_content"):
                     try:
                         if embed_cfg is not None:
                             resp = client.models.embed_content(model=model_name, contents=batch, config=embed_cfg)
@@ -296,24 +307,32 @@ async def compute_embeddings(doc_id: str):
                 # Fallback: llamar embed_content por cada texto para maximizar compatibilidad
                 try:
                     for text in batch:
-                        resp2 = None
                         try:
-                            resp2 = genai.embed_content(
-                                model=model_name,
-                                content=text,
-                                task_type="RETRIEVAL_DOCUMENT",
-                            )
+                            if embed_cfg is not None:
+                                resp2 = client.models.embed_content(
+                                    model=model_name,
+                                    contents=[text],
+                                    config=embed_cfg,
+                                )
+                            else:
+                                resp2 = client.models.embed_content(
+                                    model=model_name,
+                                    contents=[text],
+                                )
                         except TypeError:
-                            resp2 = genai.embed_content(
-                                model=model_name,
-                                contents=[text],
-                                task_type="SEMANTIC_SIMILARITY",
-                            )
+                            if embed_cfg is not None:
+                                resp2 = client.models.embed_content(
+                                    model=model_name,
+                                    content=text,
+                                    config=embed_cfg,
+                                )
+                            else:
+                                resp2 = client.models.embed_content(
+                                    model=model_name,
+                                    content=text,
+                                )
 
-                        if isinstance(resp2, dict):
-                            vector = resp2.get("embedding") or resp2.get("values")
-                        else:
-                            vector = getattr(resp2, "embedding", None) or getattr(resp2, "values", None)
+                        vector = _extract_single_embedding(resp2)
 
                         if not vector:
                             raise RuntimeError(f"Gemini no devolvió embedding (fallback). Resp: {resp2!r}")
@@ -375,15 +394,26 @@ async def evaluate_doc(doc_id: str, body: EvalRequest):
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
         raise HTTPException(status_code=503, detail="GEMINI_API_KEY no está configurada.")
-    
-    genai.configure(api_key=api_key)
-    
-    q_emb: Optional[List[float]] = None
-    gen_client = None
+
     try:
-        gen_client = genai.Client()
-    except Exception:
-        gen_client = None
+        gen_client = genai.Client(api_key=api_key)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"No se pudo crear genai.Client: {exc}")
+
+    def _extract_single_embedding(resp):
+        embeddings_obj = getattr(resp, "embeddings", None)
+        if embeddings_obj:
+            first = embeddings_obj[0] if isinstance(embeddings_obj, (list, tuple)) else embeddings_obj
+            vector = getattr(first, "values", None) or getattr(first, "embedding", None)
+            if vector is not None:
+                return vector
+        if isinstance(resp, dict):
+            vector = resp.get("embedding") or resp.get("values")
+            if vector is not None:
+                return vector
+        return getattr(resp, "embedding", None) or getattr(resp, "values", None)
+
+    q_emb: Optional[List[float]] = None
 
     try:
         from google.genai import types as genai_types  # type: ignore
@@ -391,25 +421,22 @@ async def evaluate_doc(doc_id: str, body: EvalRequest):
     except Exception:
         query_cfg = None
 
-    if gen_client is not None and hasattr(gen_client, "models") and hasattr(gen_client.models, "embed_content"):
-        try:
-            if query_cfg is not None:
-                resp_q = gen_client.models.embed_content(model="gemini-embedding-001", contents=[body.query], config=query_cfg)
-            else:
-                resp_q = gen_client.models.embed_content(model="gemini-embedding-001", contents=[body.query])
-            embeddings = getattr(resp_q, "embeddings", None) or (resp_q.get("embeddings") if isinstance(resp_q, dict) else None)
-            if embeddings:
-                first = embeddings[0]
-                q_emb = getattr(first, "values", None) or (first.get("values") if isinstance(first, dict) else None)
-                if q_emb is None:
-                    q_emb = getattr(first, "embedding", None) or (first.get("embedding") if isinstance(first, dict) else None)
-        except Exception as e:
-            logger.debug("client.models.embed_content para query falló: %s", e, exc_info=True)
+    try:
+        kwargs = {
+            "model": "gemini-embedding-001",
+            "contents": [body.query],
+        }
+        if query_cfg is not None:
+            kwargs["config"] = query_cfg
+        resp_q = gen_client.models.embed_content(**kwargs)
+        q_emb = _extract_single_embedding(resp_q)
+    except Exception as e:
+        logger.debug("client.models.embed_content para query falló: %s", e, exc_info=True)
 
     if q_emb is None:
         try:
-            resp_q2 = genai.embed_content(model="gemini-embedding-001", content=body.query, task_type="RETRIEVAL_QUERY")
-            q_emb = resp_q2.get("embedding") if isinstance(resp_q2, dict) else getattr(resp_q2, "embedding", None)
+            resp_q2 = gen_client.models.embed_content(model="gemini-embedding-001", contents=[body.query])
+            q_emb = _extract_single_embedding(resp_q2)
         except Exception as e:
             raise HTTPException(status_code=502, detail=f"Embedding query failed: {e}")
 
@@ -436,15 +463,7 @@ async def evaluate_doc(doc_id: str, body: EvalRequest):
                 prompt_parts.append(f"- {h['text']}\n")
             prompt = "\n".join(prompt_parts) + "\n\nProvide a short evaluation/answer."
 
-            llm_client = gen_client
-            if llm_client is None:
-                try:
-                    llm_client = genai.Client()
-                except Exception:
-                    genai.configure(api_key=api_key)
-                    llm_client = genai.Client()
-
-            resp = llm_client.models.generate_content(
+            resp = gen_client.models.generate_content(
                 model=os.getenv("RAG_LLM_MODEL", "gemini-2.5-flash"),
                 contents=prompt,
             )
