@@ -1,16 +1,22 @@
 import os
 import logging
 import asyncio
+import time
 from typing import Optional
 
 from fastapi import FastAPI, APIRouter, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+from sqlalchemy import text
+from sqlalchemy.engine.url import make_url
 
 try:
     import google.generativeai as genai
 except Exception:
     genai = None
+
+from infrastructure.config import settings
+from infrastructure.database.database import engine
 
 API_ROOT = os.getenv("API_ROOT_PATH", "")
 
@@ -38,6 +44,17 @@ class LLMResponse(BaseModel):
     model: str
 
 
+class DBHealthResponse(BaseModel):
+    status: str
+    latency_ms: float
+    database: dict
+
+
+class DBInfoResponse(BaseModel):
+    status: str
+    database: dict
+
+
 def _get_gemini_client():
     if genai is None:
         raise RuntimeError("google.generativeai SDK not installed")
@@ -60,6 +77,65 @@ def _get_gemini_client():
 @router.get("/health")
 async def health():
     return {"status": "ok"}
+
+
+def _database_metadata() -> dict:
+    try:
+        url = make_url(settings.DATABASE_URL)
+        return {
+            "driver": url.get_driver_name(),
+            "database": url.database,
+            "host": url.host,
+            "port": url.port,
+        }
+    except Exception:
+        return {"database": "unknown"}
+
+
+async def _ping_database() -> float:
+    start = time.perf_counter()
+
+    def _run_ping():
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+
+    await asyncio.to_thread(_run_ping)
+    elapsed = (time.perf_counter() - start) * 1000
+    return round(elapsed, 2)
+
+
+@router.get("/health/db", response_model=DBHealthResponse)
+async def db_health():
+    try:
+        latency = await _ping_database()
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Database unreachable: {exc}")
+
+    return DBHealthResponse(status="ok", latency_ms=latency, database=_database_metadata())
+
+
+@router.get("/health/db/info", response_model=DBInfoResponse)
+async def db_health_info():
+    def _fetch_info():
+        with engine.connect() as connection:
+            current_db = connection.execute(text("SELECT current_database()"))
+            db_name = current_db.scalar() or "unknown"
+            server_version = connection.execute(text("SHOW server_version")).scalar()
+            search_path = connection.execute(text("SHOW search_path")).scalar()
+        return {
+            "name": db_name,
+            "server_version": server_version,
+            "search_path": search_path,
+        }
+
+    try:
+        info = await asyncio.to_thread(_fetch_info)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Database info unavailable: {exc}")
+
+    payload = _database_metadata()
+    payload.update(info)
+    return DBInfoResponse(status="ok", database=payload)
 
 
 @router.post("/llm/generate", response_model=LLMResponse)
