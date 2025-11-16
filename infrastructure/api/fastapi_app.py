@@ -2,12 +2,12 @@ import os
 import logging
 import asyncio
 import time
-from typing import Optional
+from typing import Optional, List
 
-from fastapi import FastAPI, APIRouter, HTTPException
+from fastapi import FastAPI, APIRouter, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
-from sqlalchemy import text
+from sqlalchemy import text, inspect
 from sqlalchemy.engine.url import make_url
 
 try:
@@ -53,6 +53,21 @@ class DBHealthResponse(BaseModel):
 class DBInfoResponse(BaseModel):
     status: str
     database: dict
+
+
+class DBTableInfo(BaseModel):
+    schema: str
+    table: str
+    columns: List[str]
+    rows: int
+
+
+class DBTablePreview(BaseModel):
+    schema: str
+    table: str
+    rows_returned: int
+    total_rows: int
+    data: List[dict]
 
 
 def _get_gemini_client():
@@ -136,6 +151,81 @@ async def db_health_info():
     payload = _database_metadata()
     payload.update(info)
     return DBInfoResponse(status="ok", database=payload)
+
+
+def _non_system_schemas(insp) -> List[str]:
+    excluded = {"information_schema", "pg_catalog"}
+    return [schema for schema in insp.get_schema_names() if schema not in excluded]
+
+
+@router.get("/health/db/tables", response_model=List[DBTableInfo])
+async def db_tables(
+    schema: Optional[str] = Query(default=None, description="Schema específico a inspeccionar"),
+):
+    def _collect_tables():
+        insp = inspect(engine)
+        target_schemas = [schema] if schema else _non_system_schemas(insp)
+        info: List[DBTableInfo] = []
+        with engine.connect() as connection:
+            for sch in target_schemas:
+                tables = insp.get_table_names(schema=sch)
+                for table in tables:
+                    columns = [col["name"] for col in insp.get_columns(table, schema=sch)]
+                    stmt = text(f'SELECT COUNT(*) FROM "{sch}"."{table}"')
+                    row_count = connection.execute(stmt).scalar() or 0
+                    info.append(DBTableInfo(schema=sch, table=table, columns=columns, rows=row_count))
+        return info
+
+    try:
+        return await asyncio.to_thread(_collect_tables)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Could not list tables: {exc}")
+
+
+@router.get("/health/db/table/{table_name}", response_model=DBTablePreview)
+async def db_table_preview(
+    table_name: str,
+    schema: Optional[str] = Query(default=None, description="Schema al que pertenece la tabla"),
+    limit: int = Query(default=10, ge=1, le=100, description="Número máximo de filas a devolver"),
+):
+    def _preview():
+        insp = inspect(engine)
+        target_schema = schema
+        if target_schema is None:
+            for sch in _non_system_schemas(insp):
+                if table_name in insp.get_table_names(schema=sch):
+                    target_schema = sch
+                    break
+
+        if target_schema is None or table_name not in insp.get_table_names(schema=target_schema):
+            raise ValueError("Tabla no encontrada en los esquemas disponibles")
+
+        with engine.connect() as connection:
+            data_stmt = text(
+                f'SELECT * FROM "{target_schema}"."{table_name}" LIMIT :limit'
+            ).bindparams(limit=limit)
+            rows = connection.execute(data_stmt).mappings().all()
+            preview_rows = [dict(row) for row in rows]
+
+            count_stmt = text(f'SELECT COUNT(*) FROM "{target_schema}"."{table_name}"')
+            total_rows = connection.execute(count_stmt).scalar() or 0
+
+        return DBTablePreview(
+            schema=target_schema,
+            table=table_name,
+            rows_returned=len(preview_rows),
+            total_rows=total_rows,
+            data=preview_rows,
+        )
+
+    try:
+        preview = await asyncio.to_thread(_preview)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"No se pudo consultar la tabla: {exc}")
+
+    return preview
 
 
 @router.post("/llm/generate", response_model=LLMResponse)
