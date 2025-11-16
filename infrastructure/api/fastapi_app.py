@@ -187,6 +187,10 @@ async def db_table_preview(
     table_name: str,
     schema: Optional[str] = Query(default=None, description="Schema al que pertenece la tabla"),
     limit: int = Query(default=10, ge=1, le=100, description="Número máximo de filas a devolver"),
+    email: Optional[str] = Query(
+        default=None,
+        description="Filtro exacto por correo (solo aplica para la tabla 'usuario')",
+    ),
 ):
     def _preview():
         insp = inspect(engine)
@@ -200,14 +204,24 @@ async def db_table_preview(
         if target_schema is None or table_name not in insp.get_table_names(schema=target_schema):
             raise ValueError("Tabla no encontrada en los esquemas disponibles")
 
+        filters = []
+        params = {"limit": limit}
+        if email and table_name.lower() == "usuario":
+            filters.append("email = :email")
+            params["email"] = email
+
+        where_clause = f" WHERE {' AND '.join(filters)}" if filters else ""
+
         with engine.connect() as connection:
             data_stmt = text(
-                f'SELECT * FROM "{target_schema}"."{table_name}" LIMIT :limit'
-            ).bindparams(limit=limit)
+                f'SELECT * FROM "{target_schema}"."{table_name}"{where_clause} LIMIT :limit'
+            ).bindparams(**params)
             rows = connection.execute(data_stmt).mappings().all()
             preview_rows = [dict(row) for row in rows]
 
-            count_stmt = text(f'SELECT COUNT(*) FROM "{target_schema}"."{table_name}"')
+            count_stmt = text(
+                f'SELECT COUNT(*) FROM "{target_schema}"."{table_name}"{where_clause}'
+            ).bindparams(**{k: v for k, v in params.items() if k != "limit"})
             total_rows = connection.execute(count_stmt).scalar() or 0
 
         return DBTablePreview(
