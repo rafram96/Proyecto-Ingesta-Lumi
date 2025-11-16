@@ -2,7 +2,7 @@ import os
 import logging
 import asyncio
 import time
-from typing import Optional, List
+from typing import Optional, List, Dict, Any
 
 from fastapi import FastAPI, APIRouter, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
@@ -21,6 +21,7 @@ from infrastructure.database.database import engine
 API_ROOT = os.getenv("API_ROOT_PATH", "")
 
 app = FastAPI(title="RAG System API", version="1.0.0", root_path=API_ROOT)
+DEFAULT_DB_SCHEMA = os.getenv("DB_SCHEMA_DEFAULT")
 
 # CORS
 app.add_middleware(
@@ -68,6 +69,12 @@ class DBTablePreview(BaseModel):
     rows_returned: int
     total_rows: int
     data: List[dict]
+
+
+class UserStudentLink(BaseModel):
+    schema: str
+    usuario: Dict[str, Any]
+    estudiante: Optional[Dict[str, Any]]
 
 
 def _get_gemini_client():
@@ -158,6 +165,23 @@ def _non_system_schemas(insp) -> List[str]:
     return [schema for schema in insp.get_schema_names() if schema not in excluded]
 
 
+def _resolve_schema_with_tables(tables: List[str], preferred: Optional[str] = None) -> str:
+    insp = inspect(engine)
+    candidates = []
+    if preferred:
+        candidates.append(preferred)
+    candidates.extend([sch for sch in _non_system_schemas(insp) if sch not in candidates])
+
+    for sch in candidates:
+        table_names = set(insp.get_table_names(schema=sch))
+        if all(tbl in table_names for tbl in tables):
+            return sch
+
+    raise ValueError(
+        f"No se encontró un esquema con las tablas requeridas: {', '.join(tables)}"
+    )
+
+
 @router.get("/health/db/tables", response_model=List[DBTableInfo])
 async def db_tables(
     schema: Optional[str] = Query(default=None, description="Schema específico a inspeccionar"),
@@ -242,6 +266,105 @@ async def db_table_preview(
     return preview
 
 
+@router.get("/health/db/student-lookup", response_model=UserStudentLink)
+async def db_student_lookup(
+    usuario_id: Optional[int] = Query(
+        default=None,
+        description="ID numérico de la tabla usuario (al menos uno de usuario_id o email es requerido)",
+    ),
+    email: Optional[str] = Query(
+        default=None,
+        description="Correo electrónico exacto registrado en la tabla usuario",
+    ),
+    schema: Optional[str] = Query(
+        default=None,
+        description="Schema donde viven las tablas usuario/estudiante (por defecto se intenta detectar)",
+    ),
+):
+    if not usuario_id and not email:
+        raise HTTPException(status_code=400, detail="Debe proporcionar usuario_id o email")
+
+    def _lookup():
+        target_schema = _resolve_schema_with_tables(
+            ["usuario", "estudiante"],
+            preferred=schema or DEFAULT_DB_SCHEMA,
+        )
+
+        filters = []
+        params: Dict[str, Any] = {}
+        if usuario_id is not None:
+            filters.append("u.usuario_id = :usuario_id")
+            params["usuario_id"] = usuario_id
+        if email is not None:
+            filters.append("LOWER(u.email) = LOWER(:email)")
+            params["email"] = email
+
+        where_clause = " AND ".join(filters)
+
+        query = text(
+            f'''
+            SELECT
+                u.usuario_id,
+                u.google_id,
+                u.email,
+                u.nombre_completo,
+                u.fecha_creacion,
+                u.rol,
+                u.rol_determinado,
+                s.estudiante_id,
+                s.usuario_id AS estudiante_usuario_id,
+                s.aula_id,
+                s.racha_actual,
+                s.lumicoins,
+                s.nivel_lector,
+                s.ultima_actividad_gamificada,
+                s.avatar_equipado_id
+            FROM "{target_schema}"."usuario" u
+            LEFT JOIN "{target_schema}"."estudiante" s ON s.usuario_id = u.usuario_id
+            WHERE {where_clause}
+            LIMIT 1
+            '''
+        )
+
+        with engine.connect() as connection:
+            row = connection.execute(query, params).mappings().first()
+
+        if not row:
+            raise ValueError("No se encontró un usuario que coincida con los filtros proporcionados")
+
+        user_payload = {
+            "usuario_id": row.get("usuario_id"),
+            "google_id": row.get("google_id"),
+            "email": row.get("email"),
+            "nombre_completo": row.get("nombre_completo"),
+            "fecha_creacion": row.get("fecha_creacion"),
+            "rol": row.get("rol"),
+            "rol_determinado": row.get("rol_determinado"),
+        }
+
+        estudiante_payload = None
+        if row.get("estudiante_id") is not None:
+            estudiante_payload = {
+                "estudiante_id": row.get("estudiante_id"),
+                "usuario_id": row.get("estudiante_usuario_id"),
+                "aula_id": row.get("aula_id"),
+                "racha_actual": row.get("racha_actual"),
+                "lumicoins": row.get("lumicoins"),
+                "nivel_lector": row.get("nivel_lector"),
+                "ultima_actividad_gamificada": row.get("ultima_actividad_gamificada"),
+                "avatar_equipado_id": row.get("avatar_equipado_id"),
+            }
+
+        return UserStudentLink(schema=target_schema, usuario=user_payload, estudiante=estudiante_payload)
+
+    try:
+        return await asyncio.to_thread(_lookup)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"No se pudo resolver el usuario/estudiante: {exc}")
+
+
 @router.post("/llm/generate", response_model=LLMResponse)
 async def generate(request: PromptRequest):
     """Genera texto usando Google Gemini (genai).
@@ -249,7 +372,6 @@ async def generate(request: PromptRequest):
     Esta implementación maneja errores del SDK de forma robusta y
     evita acceder a variables locales no inicializadas.
     """
-    # Validaciones básicas
     try:
         from google import genai
     except Exception:
@@ -259,39 +381,30 @@ async def generate(request: PromptRequest):
     if not api_key:
         raise HTTPException(status_code=503, detail="GEMINI_API_KEY not set")
 
-    # Llamada al SDK en hilo de bloqueo para no bloquear el event loop
     def call_genai():
         try:
-            # Intentar crear un cliente (algunas versiones usan genai.Client())
             try:
                 client = genai.Client()
             except Exception:
-                # Si la creación falla, configurar y volver a intentar
                 try:
                     genai.configure(api_key=api_key)
                 except Exception:
-                    # genai.configure puede no existir en todas las versiones
                     pass
-                # Reintentar obtener client; si no existe, usar genai como fallback
                 client = genai.Client() if hasattr(genai, "Client") else genai
 
-            # Ejecutar la llamada (algunos SDKs exponen client.models.generate_content)
             if hasattr(client, "models"):
                 resp = client.models.generate_content(
                     model=os.getenv("RAG_LLM_MODEL", "gemini-2.5-flash"),
                     contents=request.prompt,
                 )
             else:
-                # Fallback genai usage
                 resp = client.generate_content(
                     model=os.getenv("RAG_LLM_MODEL", "gemini-2.5-flash"),
                     contents=request.prompt,
                 )
         except Exception as e:
-            # Normalizar y propagar error para que el hilo lo devuelva
             raise RuntimeError(f"genai call failed: {e}")
 
-        # Extraer texto de forma robusta
         try:
             text = getattr(resp, "text", None)
             if text:
@@ -319,12 +432,10 @@ async def generate(request: PromptRequest):
 
 app.include_router(router)
 
-# Documents endpoints (upload PDFs, compute embeddings, evaluate)
 try:
     from infrastructure.api.documents import router as documents_router
     app.include_router(documents_router)
 except Exception:
-    # If import fails, continue without documents router to avoid app crash
     logger = logging.getLogger(__name__)
     logger.warning("Could not include documents router: documents module missing or has errors")
 
