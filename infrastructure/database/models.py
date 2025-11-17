@@ -149,10 +149,20 @@ class Chunk(Base):
 
 # Tabla de asociación para referencias_rag
 chat_mensaje_referencias_rag = Table(
-    'chat_mensaje_referencias_rag',
+    "chat_mensaje_referencias_rag",
     Base.metadata,
-    Column('mensaje_id', UUID(as_uuid=True), ForeignKey('chat_mensajes.id'), primary_key=True),
-    Column('chunk_id', UUID(as_uuid=True), ForeignKey('chunks.id'), primary_key=True)
+    Column(
+        "mensaje_id",
+        BigInteger,
+        ForeignKey("chat_mensaje.mensaje_id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column(
+        "chunk_id",
+        BigInteger,
+        ForeignKey("chunk_texto.chunk_id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
 )
 
 
