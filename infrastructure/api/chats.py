@@ -5,6 +5,7 @@ from datetime import datetime
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+import logging
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -24,6 +25,7 @@ from infrastructure.database.chat_repository import (
 )
 
 router = APIRouter(prefix="/grupo3-rag/chats", tags=["Chats"])
+logger = logging.getLogger("chats")
 
 
 class ConversationCreateRequest(BaseModel):
@@ -96,7 +98,8 @@ def _handle_repo_errors(exc: Exception):
         raise HTTPException(status_code=403, detail=str(exc))
     if isinstance(exc, ChatNotFoundError):
         raise HTTPException(status_code=404, detail=str(exc))
-    raise HTTPException(status_code=500, detail="Error inesperado en el historial de chats")
+    logger.exception("Error inesperado en el historial de chats", exc_info=exc)
+    raise HTTPException(status_code=500, detail=str(exc))
 
 
 @router.post(
