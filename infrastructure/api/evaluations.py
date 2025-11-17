@@ -29,7 +29,7 @@ class QuestionPayload(BaseModel):
 
 class EvaluationRequest(BaseModel):
     doc_id: str
-    documento_db_id: int
+    documento_db_id: Optional[int] = None
     profesor_id: int
     aula_id: int
     titulo: str
@@ -183,12 +183,14 @@ async def generate_evaluation(payload: EvaluationRequest, db: Session = Depends(
     if aula is None:
         raise HTTPException(status_code=403, detail="El aula no pertenece al profesor")
 
-    documento_db = db.query(models.Documento).filter(
-        models.Documento.documento_id == payload.documento_db_id,
-        models.Documento.profesor_id == payload.profesor_id,
-    ).first()
-    if documento_db is None:
-        raise HTTPException(status_code=404, detail="Documento en base de datos no encontrado para el profesor")
+    documento_db = None
+    if payload.documento_db_id is not None:
+        documento_db = db.query(models.Documento).filter(
+            models.Documento.documento_id == payload.documento_db_id,
+            models.Documento.profesor_id == payload.profesor_id,
+        ).first()
+        if documento_db is None:
+            raise HTTPException(status_code=404, detail="Documento en base de datos no encontrado para el profesor")
 
     selected_chunks = _select_chunks(index, payload.section, payload.topic, payload.top_k_chunks)
     if not selected_chunks:
@@ -217,10 +219,15 @@ async def generate_evaluation(payload: EvaluationRequest, db: Session = Depends(
                 )
             )
 
+    created_questions: List[QuestionPayload] = questions[: payload.num_questions]
+
+    if documento_db is None:
+        return EvaluationResponse(evaluacion_id=0, preguntas=created_questions)
+
     quiz = models.Quiz(
         profesor_id=payload.profesor_id,
         titulo=payload.titulo,
-        documento_id=payload.documento_db_id,
+        documento_id=documento_db.documento_id,
         aula_id=payload.aula_id,
         fecha_creacion=datetime.utcnow(),
         es_oficial=False,
@@ -228,8 +235,7 @@ async def generate_evaluation(payload: EvaluationRequest, db: Session = Depends(
     db.add(quiz)
     db.flush()
 
-    created_questions: List[QuestionPayload] = []
-    for qp in questions[: payload.num_questions]:
+    for qp in created_questions:
         tipo_enum = _map_tipo(qp.tipo)
         nivel_enum = _map_nivel(qp.nivel)
         opciones_dict = _options_to_dict(qp.opciones)
@@ -245,8 +251,7 @@ async def generate_evaluation(payload: EvaluationRequest, db: Session = Depends(
             desempeno_evaluado=qp.desempeno,
         )
         db.add(pregunta)
-        created_questions.append(qp)
 
     db.commit()
 
-    return EvaluationResponse(evaluacion_id=quiz.evaluacion_id, preguntas=created_questions[: payload.num_questions])
+    return EvaluationResponse(evaluacion_id=quiz.evaluacion_id, preguntas=created_questions)
