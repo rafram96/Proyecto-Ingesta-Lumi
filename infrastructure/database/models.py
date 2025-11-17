@@ -139,20 +139,7 @@ class Documento(Base):
     quizzes: Mapped[List["Quiz"]] = relationship("Quiz", back_populates="documento_fuente")
 
 
-class Chunk(Base):
-    __tablename__ = "chunk_texto"
-
-    chunk_id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
-    documento_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("documento_texto.documento_id"), nullable=False)
-    texto_contenido: Mapped[str] = mapped_column(Text, nullable=False)
-    embedding: Mapped[List[float]] = mapped_column(Vector(768), nullable=False) # **IMPORTANTE: Usar Vector de pgvector**
-    pagina_origen: Mapped[Optional[int]] = mapped_column(Integer)
-    indice_en_documento: Mapped[Optional[int]] = mapped_column(Integer)
-
-    documento: Mapped["Documento"] = relationship("Documento", back_populates="chunks")
-    chat_mensajes: Mapped[List["ChatMensaje"]] = relationship("ChatMensaje", secondary="chat_mensaje_referencias_rag", back_populates="referencias_chunks")
-
-# Tabla de asociación para referencias_rag
+# Tabla de asociación para referencias_rag (debe declararse antes de usarla en relaciones)
 chat_mensaje_referencias_rag = Table(
     "chat_mensaje_referencias_rag",
     Base.metadata,
@@ -169,6 +156,20 @@ chat_mensaje_referencias_rag = Table(
         primary_key=True,
     ),
 )
+
+
+class Chunk(Base):
+    __tablename__ = "chunk_texto"
+
+    chunk_id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    documento_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("documento_texto.documento_id"), nullable=False)
+    texto_contenido: Mapped[str] = mapped_column(Text, nullable=False)
+    embedding: Mapped[List[float]] = mapped_column(Vector(768), nullable=False) # **IMPORTANTE: Usar Vector de pgvector**
+    pagina_origen: Mapped[Optional[int]] = mapped_column(Integer)
+    indice_en_documento: Mapped[Optional[int]] = mapped_column(Integer)
+
+    documento: Mapped["Documento"] = relationship("Documento", back_populates="chunks")
+    chat_mensajes: Mapped[List["ChatMensaje"]] = relationship("ChatMensaje", secondary="chat_mensaje_referencias_rag", back_populates="referencias_chunks")
 
 
 # --- Modelos de Quiz y Preguntas ---
