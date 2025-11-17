@@ -77,6 +77,12 @@ class UserStudentLink(BaseModel):
     estudiante: Optional[Dict[str, Any]]
 
 
+class ProfessorAssignment(BaseModel):
+    schema: str
+    profesor: Dict[str, Any]
+    aulas: List[Dict[str, Any]]
+
+
 def _get_gemini_client():
     if genai is None:
         raise RuntimeError("google.generativeai SDK not installed")
@@ -365,13 +371,87 @@ async def db_student_lookup(
         raise HTTPException(status_code=500, detail=f"No se pudo resolver el usuario/estudiante: {exc}")
 
 
+@router.get("/health/db/professor-lookup", response_model=ProfessorAssignment)
+async def db_professor_lookup(
+    profesor_id: Optional[int] = Query(
+        default=None,
+        description="Identificador del profesor (requerido si no se especifica usuario_id)",
+    ),
+    usuario_id: Optional[int] = Query(
+        default=None,
+        description="ID del usuario asociado al profesor (opcional)",
+    ),
+    schema: Optional[str] = Query(
+        default=None,
+        description="Schema donde viven las tablas profesor y aula",
+    ),
+):
+    if profesor_id is None and usuario_id is None:
+        raise HTTPException(status_code=400, detail="Debe proporcionar profesor_id o usuario_id")
+
+    def _lookup():
+        target_schema = _resolve_schema_with_tables(
+            ["profesor", "aula"],
+            preferred=schema or DEFAULT_DB_SCHEMA,
+        )
+
+        filters = []
+        params: Dict[str, Any] = {}
+        if profesor_id is not None:
+            filters.append("p.profesor_id = :profesor_id")
+            params["profesor_id"] = profesor_id
+        if usuario_id is not None:
+            filters.append("p.usuario_id = :usuario_id")
+            params["usuario_id"] = usuario_id
+
+        where_clause = " AND ".join(filters)
+
+        professor_stmt = text(
+            f'''
+            SELECT p.profesor_id, p.usuario_id, u.email, u.nombre_completo
+            FROM "{target_schema}"."profesor" p
+            LEFT JOIN "{target_schema}"."usuario" u ON u.usuario_id = p.usuario_id
+            WHERE {where_clause}
+            LIMIT 1
+            '''
+        )
+
+        with engine.connect() as connection:
+            professor = connection.execute(professor_stmt, params).mappings().first()
+
+        if not professor:
+            raise ValueError("No se encontró un profesor con los parámetros indicados")
+
+        aulas_stmt = text(
+            f'''
+            SELECT aula_id, nombre_aula, grado_seccion
+            FROM "{target_schema}"."aula"
+            WHERE profesor_id = :profesor_id
+            ORDER BY aula_id
+            '''
+        )
+
+        with engine.connect() as connection:
+            aulas = connection.execute(
+                aulas_stmt, {"profesor_id": professor["profesor_id"]}
+            ).mappings().all()
+
+        return ProfessorAssignment(
+            schema=target_schema,
+            profesor=dict(professor),
+            aulas=[dict(row) for row in aulas],
+        )
+
+    try:
+        return await asyncio.to_thread(_lookup)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"No se pudo obtener la asignación del profesor: {exc}")
+
+
 @router.post("/llm/generate", response_model=LLMResponse)
 async def generate(request: PromptRequest):
-    """Genera texto usando Google Gemini (genai).
-
-    Esta implementación maneja errores del SDK de forma robusta y
-    evita acceder a variables locales no inicializadas.
-    """
     try:
         from google import genai
     except Exception:
