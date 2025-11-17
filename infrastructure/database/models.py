@@ -1,3 +1,5 @@
+import os
+
 from sqlalchemy import (
     Column, 
     Integer, 
@@ -10,7 +12,8 @@ from sqlalchemy import (
     BigInteger, 
     Float, 
     Enum as SQLEnum,
-    Identity  # ⬅️ MOVER AQUÍ (desde sqlalchemy, NO desde postgresql)
+    Identity,
+    MetaData,
 )
 from sqlalchemy.orm import (
     declarative_base, 
@@ -28,7 +31,9 @@ from datetime import datetime
 from typing import Optional, List
 import enum
 
-Base = declarative_base()
+DEFAULT_DB_SCHEMA = os.getenv("DB_SCHEMA_DEFAULT")
+metadata = MetaData(schema=DEFAULT_DB_SCHEMA) if DEFAULT_DB_SCHEMA else MetaData()
+Base = declarative_base(metadata=metadata)
 
 import enum
 
