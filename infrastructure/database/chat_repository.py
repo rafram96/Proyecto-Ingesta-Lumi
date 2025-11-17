@@ -28,8 +28,18 @@ def _ensure_student_for_teacher(db: Session, teacher_id: int, student_id: int) -
         .where(models.Estudiante.estudiante_id == student_id)
     )
     estudiante = db.execute(stmt).scalar_one_or_none()
-    if estudiante is None or estudiante.aula is None or estudiante.aula.profesor_id != teacher_id:
-        raise ChatAccessError("El profesor no tiene acceso a este estudiante")
+    if estudiante is None:
+        raise ChatNotFoundError(
+            "Estudiante no encontrado; verifique el identificador proporcionado"
+        )
+    if estudiante.aula is None:
+        raise ChatAccessError(
+            "El estudiante no tiene un aula asignada; asigne un aula antes de crear conversaciones"
+        )
+    if estudiante.aula.profesor_id != teacher_id:
+        raise ChatAccessError(
+            "El profesor no tiene acceso a este estudiante (aula asignada a otro profesor)"
+        )
     return estudiante
 
 
@@ -41,7 +51,9 @@ def _get_student_with_aula(db: Session, student_id: int) -> models.Estudiante:
     )
     estudiante = db.execute(stmt).scalar_one_or_none()
     if estudiante is None:
-        raise ChatNotFoundError("Estudiante no encontrado")
+        raise ChatNotFoundError(
+            "Estudiante no encontrado; confirme que el ID existe en la tabla estudiante"
+        )
     return estudiante
 
 
@@ -73,8 +85,14 @@ def create_conversation_for_student(
 ) -> models.Conversacion:
     estudiante = _get_student_with_aula(db, student_id)
     aula = estudiante.aula
-    if aula is None or aula.profesor_id is None:
-        raise ChatAccessError("El estudiante no tiene un profesor/aula asignado")
+    if aula is None:
+        raise ChatAccessError(
+            "El estudiante no tiene un aula asignada; asigne uno antes de crear conversaciones"
+        )
+    if aula.profesor_id is None:
+        raise ChatAccessError(
+            "El aula del estudiante no tiene profesor asignado; configure profesor_id primero"
+        )
     return create_conversation(db, teacher_id=aula.profesor_id, student_id=student_id, titulo=titulo)
 
 
