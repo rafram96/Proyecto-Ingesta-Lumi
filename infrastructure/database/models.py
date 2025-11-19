@@ -164,12 +164,31 @@ class Chunk(Base):
     chunk_id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
     documento_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("documento_texto.documento_id"), nullable=False)
     texto_contenido: Mapped[str] = mapped_column(Text, nullable=False)
-    embedding: Mapped[List[float]] = mapped_column(Vector(768), nullable=False) # **IMPORTANTE: Usar Vector de pgvector**
+    embedding: Mapped[Optional[List[float]]] = mapped_column(Vector(768), nullable=True)
     pagina_origen: Mapped[Optional[int]] = mapped_column(Integer)
     indice_en_documento: Mapped[Optional[int]] = mapped_column(Integer)
 
     documento: Mapped["Documento"] = relationship("Documento", back_populates="chunks")
     chat_mensajes: Mapped[List["ChatMensaje"]] = relationship("ChatMensaje", secondary="chat_mensaje_referencias_rag", back_populates="referencias_chunks")
+    metadata_section: Mapped[Optional["ChunkSection"]] = relationship(
+        "ChunkSection",
+        back_populates="chunk",
+        cascade="all, delete-orphan",
+        uselist=False,
+    )
+
+
+class ChunkSection(Base):
+    __tablename__ = "chunk_texto_section"
+
+    chunk_id: Mapped[int] = mapped_column(
+        BigInteger,
+        ForeignKey("chunk_texto.chunk_id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    section_label: Mapped[str] = mapped_column(String(255), nullable=False, default="General")
+
+    chunk: Mapped["Chunk"] = relationship("Chunk", back_populates="metadata_section")
 
 
 # --- Modelos de Quiz y Preguntas ---

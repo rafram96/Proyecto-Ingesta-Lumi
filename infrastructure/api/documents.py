@@ -1,15 +1,20 @@
-from fastapi import APIRouter, UploadFile, File, HTTPException
-from fastapi.responses import FileResponse
-from pydantic import BaseModel
-from typing import Dict, List, Optional
-from pathlib import Path
-import shutil
-import re
-import uuid
-import json
-import os
 import asyncio
 import logging
+import os
+import re
+import shutil
+from datetime import datetime
+from pathlib import Path
+from typing import Dict, List, Optional
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+from infrastructure.database import models
+from infrastructure.database.database import engine, get_db
 
 router = APIRouter(prefix="/grupo3-rag/documents", tags=["Documents"])
 
@@ -24,6 +29,11 @@ _SECTION_PATTERNS = [
 ]
 
 AUTO_EMBED_ON_UPLOAD = os.getenv("AUTO_EMBED_ON_UPLOAD", "false").lower() in ("1", "true", "yes")
+
+try:
+    models.ChunkSection.__table__.create(bind=engine, checkfirst=True)
+except Exception as exc:  # pragma: no cover
+    logger.warning("No se pudo asegurar la tabla chunk_texto_section: %s", exc)
 
 
 class UploadResponse(BaseModel):
@@ -69,54 +79,268 @@ class DocumentChunksResponse(BaseModel):
     chunks: List[ChunkSummary]
 
 
-def _save_index(doc_dir: Path, index: dict):
-    with (doc_dir / "index.json").open("w", encoding="utf-8") as f:
-        json.dump(index, f, ensure_ascii=False, indent=2)
+def _parse_doc_id(doc_id: str) -> int:
+    try:
+        return int(doc_id)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="doc_id debe ser un entero válido")
 
 
-def _load_index(doc_dir: Path):
-    idx_path = doc_dir / "index.json"
-    if not idx_path.exists():
-        raise FileNotFoundError("Index not found")
-    return json.loads(idx_path.read_text(encoding="utf-8"))
+def _resolve_profesor_id(db: Session, profesor_id: Optional[int]) -> int:
+    if profesor_id is not None:
+        profesor = db.query(models.Profesor).filter(models.Profesor.profesor_id == profesor_id).first()
+        if profesor is None:
+            raise HTTPException(status_code=404, detail="Profesor no encontrado")
+        return profesor_id
+
+    profesor = db.query(models.Profesor).order_by(models.Profesor.profesor_id).first()
+    if profesor is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Debe registrar al menos un profesor antes de subir documentos",
+        )
+    return profesor.profesor_id
 
 
-def _find_doc_dir_by_filename(filename: str) -> Optional[Path]:
-    for doc_dir in DATA_DIR.iterdir():
-        if not doc_dir.is_dir():
-            continue
-        idx_path = doc_dir / "index.json"
-        if not idx_path.exists():
-            continue
-        try:
-            meta = json.loads(idx_path.read_text(encoding="utf-8"))
-        except Exception:
-            continue
-        if meta.get("filename") == filename:
-            return doc_dir
-    return None
+def _get_document_or_404(db: Session, doc_id: str) -> models.Documento:
+    documento_id = _parse_doc_id(doc_id)
+    documento = (
+        db.query(models.Documento)
+        .filter(models.Documento.documento_id == documento_id)
+        .first()
+    )
+    if documento is None:
+        raise HTTPException(status_code=404, detail="Documento no encontrado")
+    return documento
 
 
-def _summarize_sections(chunks: List[dict]) -> List[SectionSummary]:
+def _document_status(db: Session, documento_id: int) -> str:
+    total_chunks = (
+        db.query(func.count(models.Chunk.chunk_id))
+        .filter(models.Chunk.documento_id == documento_id)
+        .scalar()
+        or 0
+    )
+    if total_chunks == 0:
+        return "pending_text_extraction"
+    pending = (
+        db.query(func.count(models.Chunk.chunk_id))
+        .filter(models.Chunk.documento_id == documento_id, models.Chunk.embedding.is_(None))
+        .scalar()
+        or 0
+    )
+    return "stored" if pending else "embeddings_done"
+
+
+def _embedding_to_list(value: Optional[List[float]]) -> Optional[List[float]]:
+    if value is None:
+        return None
+    if isinstance(value, list):
+        return value
+    try:
+        return list(value)
+    except TypeError:
+        return None
+
+
+def _fetch_chunk_rows(db: Session, documento_id: int):
+    return (
+        db.query(models.Chunk, models.ChunkSection.section_label)
+        .outerjoin(
+            models.ChunkSection,
+            models.ChunkSection.chunk_id == models.Chunk.chunk_id,
+        )
+        .filter(models.Chunk.documento_id == documento_id)
+        .order_by(models.Chunk.indice_en_documento)
+        .all()
+    )
+
+
+def _sections_from_rows(rows) -> List[SectionSummary]:
     ordered_sections: List[str] = []
     counts: Dict[str, int] = {}
-    for chunk in chunks:
-        section = (chunk.get("section") or "General").strip() or "General"
+    for _, section_label in rows:
+        section = (section_label or "General").strip() or "General"
         if section not in counts:
             counts[section] = 0
             ordered_sections.append(section)
         counts[section] += 1
-
     return [SectionSummary(name=sec, chunks=counts.get(sec, 0)) for sec in ordered_sections]
 
 
-def _strip_embeddings(index: dict) -> dict:
-    sanitized = dict(index)
-    sanitized_chunks = []
-    for chunk in index.get("chunks", []):
-        sanitized_chunk = {k: v for k, v in chunk.items() if k != "embedding"}
-        sanitized_chunks.append(sanitized_chunk)
-    sanitized["chunks"] = sanitized_chunks
+def _store_pdf(documento_id: int, content: bytes) -> Path:
+    doc_dir = DATA_DIR / str(documento_id)
+    shutil.rmtree(doc_dir, ignore_errors=True)
+    doc_dir.mkdir(parents=True, exist_ok=True)
+    file_path = doc_dir / "file.pdf"
+    file_path.write_bytes(content)
+    return file_path
+
+
+def _delete_document(documento: models.Documento, db: Session) -> None:
+    db.query(models.Chunk).filter(models.Chunk.documento_id == documento.documento_id).delete(synchronize_session=False)
+    doc_dir = DATA_DIR / str(documento.documento_id)
+    shutil.rmtree(doc_dir, ignore_errors=True)
+    db.delete(documento)
+    db.flush()
+
+
+def _serialize_document(documento: models.Documento, rows, status: str) -> dict:
+    return {
+        "doc_id": str(documento.documento_id),
+        "filename": documento.titulo_documento,
+        "status": status,
+        "chunks": [
+            {
+                "chunk_id": str(chunk.chunk_id),
+                "text": chunk.texto_contenido,
+                "section": (section_label or "General").strip() or "General",
+                "embedding": _embedding_to_list(chunk.embedding),
+            }
+            for chunk, section_label in rows
+        ],
+    }
+
+
+def _sections_for_document(db: Session, documento_id: int) -> List[SectionSummary]:
+    rows = _fetch_chunk_rows(db, documento_id)
+    return _sections_from_rows(rows)
+
+
+async def _embed_texts(texts: List[str]) -> List[List[float]]:
+    if not texts:
+        return []
+    api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key:
+        raise HTTPException(status_code=503, detail="GEMINI_API_KEY no está configurada.")
+    try:
+        return await asyncio.to_thread(_run_embedding_batches, texts, api_key)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+def _run_embedding_batches(texts: List[str], api_key: str, model_name: str = "gemini-embedding-001") -> List[List[float]]:
+    from google import genai  # type: ignore
+
+    try:
+        client = genai.Client(api_key=api_key)
+    except Exception as exc:  # pragma: no cover
+        raise RuntimeError(f"No se pudo crear genai.Client: {exc}")
+
+    embed_cfg = None
+    try:
+        from google.genai import types as genai_types  # type: ignore
+
+        embed_cfg = genai_types.EmbedContentConfig(task_type="SEMANTIC_SIMILARITY")
+    except Exception:
+        embed_cfg = None
+
+    def _extract_single_embedding(resp):
+        embeddings_obj = getattr(resp, "embeddings", None)
+        if embeddings_obj:
+            first = embeddings_obj[0] if isinstance(embeddings_obj, (list, tuple)) else embeddings_obj
+            vector = getattr(first, "values", None) or getattr(first, "embedding", None)
+            if vector is not None:
+                return vector
+        if isinstance(resp, dict):
+            vector = resp.get("embedding") or resp.get("values")
+            if vector is not None:
+                return vector
+        return getattr(resp, "embedding", None) or getattr(resp, "values", None)
+
+
+    results: List[List[float]] = []
+    batch_size = int(os.getenv("EMBED_BATCH_SIZE", "32"))
+    for start in range(0, len(texts), batch_size):
+        batch = texts[start : start + batch_size]
+        last_error = None
+        if hasattr(client, "models") and hasattr(client.models, "embed_content"):
+            try:
+                kwargs = {"model": model_name, "contents": batch}
+                if embed_cfg is not None:
+                    kwargs["config"] = embed_cfg
+                resp = client.models.embed_content(**kwargs)
+                embeddings = getattr(resp, "embeddings", None) or (
+                    resp.get("embeddings") if isinstance(resp, dict) else None
+                )
+                if not embeddings:
+                    raise RuntimeError("Respuesta sin embeddings")
+                for emb in embeddings:
+                    values = getattr(emb, "values", None) or (
+                        emb.get("values") if isinstance(emb, dict) else None
+                    )
+                    if values is None:
+                        values = getattr(emb, "embedding", None) or (
+                            emb.get("embedding") if isinstance(emb, dict) else None
+                        )
+                    if values is None:
+                        raise RuntimeError("Objeto embedding sin valores")
+                    results.append(list(values))
+                continue
+            except Exception as exc:  # pragma: no cover
+                last_error = exc
+                logger.debug("client.models.embed_content falló: %s", exc, exc_info=True)
+
+        for text in batch:
+            try:
+                kwargs = {"model": model_name, "contents": [text]}
+                if embed_cfg is not None:
+                    kwargs["config"] = embed_cfg
+                resp2 = client.models.embed_content(**kwargs)
+            except TypeError:
+                kwargs = {"model": model_name, "content": text}
+                if embed_cfg is not None:
+                    kwargs["config"] = embed_cfg
+                resp2 = client.models.embed_content(**kwargs)
+            except Exception as exc:  # pragma: no cover
+                raise RuntimeError(f"Fallo obteniendo embeddings (primario: {last_error}; fallback: {exc})")
+
+            vector = _extract_single_embedding(resp2)
+            if not vector:
+                raise RuntimeError(f"Gemini no devolvió embedding (fallback). Resp: {resp2!r}")
+            results.append(list(vector))
+
+    if not results:
+        raise RuntimeError("Gemini devolvió 0 embeddings en todo el proceso")
+    return results
+
+
+async def _compute_embeddings_for_document(documento: models.Documento, db: Session) -> dict:
+    pending_chunks = (
+        db.query(models.Chunk)
+        .filter(models.Chunk.documento_id == documento.documento_id, models.Chunk.embedding.is_(None))
+        .order_by(models.Chunk.indice_en_documento)
+        .all()
+    )
+    if not pending_chunks:
+        return {
+            "doc_id": str(documento.documento_id),
+            "status": "All chunks already have embeddings.",
+            "chunks_processed": 0,
+        }
+
+    texts = [chunk.texto_contenido for chunk in pending_chunks]
+    embeddings = await _embed_texts(texts)
+    if len(embeddings) != len(pending_chunks):
+        raise HTTPException(status_code=500, detail="Gemini devolvió una cantidad inconsistente de embeddings")
+
+    for chunk, vector in zip(pending_chunks, embeddings):
+        chunk.embedding = vector
+
+    db.commit()
+    return {
+        "doc_id": str(documento.documento_id),
+        "status": "Embeddings computed successfully.",
+        "chunks_processed": len(pending_chunks),
+    }
+
+
+def _strip_embeddings_from_payload(payload: dict) -> dict:
+    sanitized = dict(payload)
+    sanitized["chunks"] = [
+        {k: v for k, v in chunk.items() if k != "embedding"}
+        for chunk in payload.get("chunks", [])
+    ]
     return sanitized
 
 
@@ -160,404 +384,212 @@ def _chunk_text(text: str, words_per_chunk: int = 200):
 
 
 @router.post("/upload", response_model=UploadResponse)
-async def upload_pdf(file: UploadFile = File(...)):
+async def upload_pdf(
+    file: UploadFile = File(...),
+    profesor_id: Optional[int] = Form(None),
+    db: Session = Depends(get_db),
+):
     if not file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Solo se aceptan archivos PDF")
 
-    existing_dir = _find_doc_dir_by_filename(file.filename)
-    if existing_dir is not None:
-        doc_id = existing_dir.name
-        shutil.rmtree(existing_dir, ignore_errors=True)
-    else:
-        doc_id = uuid.uuid4().hex
-    doc_dir = DATA_DIR / doc_id
-    doc_dir.mkdir(parents=True, exist_ok=True)
+    resolved_profesor_id = _resolve_profesor_id(db, profesor_id)
 
-    file_path = doc_dir / "file.pdf"
-    content = await file.read()
-    file_path.write_bytes(content)
+    existing = (
+        db.query(models.Documento)
+        .filter(models.Documento.titulo_documento == file.filename)
+        .first()
+    )
+    if existing:
+        _delete_document(existing, db)
 
+    documento = models.Documento(
+        titulo_documento=file.filename,
+        tipo_mime=file.content_type or "application/pdf",
+        url="",
+        profesor_id=resolved_profesor_id,
+        fecha_subida=datetime.utcnow(),
+    )
+    db.add(documento)
+    db.flush()
+
+    file_bytes = await file.read()
+    file_path = _store_pdf(documento.documento_id, file_bytes)
+    documento.url = str(file_path.resolve())
+
+    chunks_created = 0
     try:
         from pypdf import PdfReader
-    except Exception:
-        index = {
-            "doc_id": doc_id,
-            "filename": file.filename,
-            "chunks": [],
-            "embeddings_computed": False,
-            "status": "pending_text_extraction",
-        }
-        _save_index(doc_dir, index)
-        return UploadResponse(doc_id=doc_id, chunks=0, status="pending_text_extraction")
 
-    try:
         reader = PdfReader(str(file_path))
-        pages = []
-        for page in reader.pages:
-            pages.append(page.extract_text() or "")
-        full_text = "\n".join(pages)
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"PDF extraction error: {exc}")
+        pages = [page.extract_text() or "" for page in reader.pages]
+        full_text = "\n".join(pages).strip()
+        if full_text:
+            chunk_dicts = _chunk_text(full_text)
+            for idx, chunk_data in enumerate(chunk_dicts):
+                chunk_row = models.Chunk(
+                    documento_id=documento.documento_id,
+                    texto_contenido=chunk_data["text"],
+                    embedding=None,
+                    pagina_origen=None,
+                    indice_en_documento=idx,
+                )
+                section_label = (chunk_data.get("section") or "General").strip() or "General"
+                chunk_row.metadata_section = models.ChunkSection(section_label=section_label[:255])
+                db.add(chunk_row)
+            chunks_created = len(chunk_dicts)
+    except Exception as exc:  # pragma: no cover
+        logger.warning("No se pudo extraer texto de %s: %s", file.filename, exc)
 
-    chunks = _chunk_text(full_text)
-    index_chunks = []
-    for idx, chunk in enumerate(chunks):
-        index_chunks.append(
-            {
-                "chunk_id": f"c{idx}",
-                "text": chunk["text"],
-                "section": chunk.get("section", "General"),
-                "embedding": None,
-            }
-        )
+    db.commit()
+    status_out = _document_status(db, documento.documento_id)
 
-    index = {
-        "doc_id": doc_id,
-        "filename": file.filename,
-        "chunks": index_chunks,
-        "embeddings_computed": False,
-        "status": "stored",
-    }
-    _save_index(doc_dir, index)
-
-    status_out = "stored"
-    if AUTO_EMBED_ON_UPLOAD and index_chunks:
+    if AUTO_EMBED_ON_UPLOAD and chunks_created:
         try:
-            await compute_embeddings(doc_id)
+            await _compute_embeddings_for_document(documento, db)
             status_out = "embeddings_done"
         except HTTPException as exc:  # pragma: no cover
-            logger.warning("Auto compute embeddings falló para %s: %s", doc_id, exc.detail)
+            logger.warning(
+                "Auto compute embeddings falló para %s: %s",
+                documento.documento_id,
+                exc.detail,
+            )
 
-    return UploadResponse(doc_id=doc_id, chunks=len(index_chunks), status=status_out)
+    return UploadResponse(doc_id=str(documento.documento_id), chunks=chunks_created, status=status_out)
 
 
 @router.get("/")
-async def list_documents():
-    docs = []
-    for doc_dir in DATA_DIR.iterdir():
-        if not doc_dir.is_dir():
-            continue
-        idx = doc_dir / "index.json"
-        if not idx.exists():
-            continue
-        try:
-            meta = json.loads(idx.read_text(encoding="utf-8"))
-            docs.append(
-                {
-                    "doc_id": meta.get("doc_id"),
-                    "filename": meta.get("filename"),
-                    "status": meta.get("status"),
-                }
-            )
-        except Exception:  # pragma: no cover
-            docs.append({"doc_id": doc_dir.name, "status": "corrupt"})
-    return docs
+async def list_documents(db: Session = Depends(get_db)):
+    documentos = (
+        db.query(models.Documento)
+        .order_by(models.Documento.fecha_subida.desc())
+        .all()
+    )
+    return [
+        {
+            "doc_id": str(doc.documento_id),
+            "filename": doc.titulo_documento,
+            "status": _document_status(db, doc.documento_id),
+        }
+        for doc in documentos
+    ]
 
 
 @router.get("/{doc_id}")
-async def get_document(doc_id: str):
-    doc_dir = DATA_DIR / doc_id
-    if not doc_dir.exists():
-        raise HTTPException(status_code=404, detail="Document not found")
-    try:
-        index = _load_index(doc_dir)
-    except FileNotFoundError:
-        raise HTTPException(status_code=404, detail="Index not found")
-    return index
+async def get_document(doc_id: str, db: Session = Depends(get_db)):
+    documento = _get_document_or_404(db, doc_id)
+    rows = _fetch_chunk_rows(db, documento.documento_id)
+    return _serialize_document(documento, rows, _document_status(db, documento.documento_id))
 
 
 @router.get("/{doc_id}/no-embeddings")
-async def get_document_without_embeddings(doc_id: str):
-    doc_dir = DATA_DIR / doc_id
-    if not doc_dir.exists():
-        raise HTTPException(status_code=404, detail="Document not found")
-    try:
-        index = _load_index(doc_dir)
-    except FileNotFoundError:
-        raise HTTPException(status_code=404, detail="Index not found")
-    return _strip_embeddings(index)
+async def get_document_without_embeddings(doc_id: str, db: Session = Depends(get_db)):
+    payload = await get_document(doc_id, db)
+    return _strip_embeddings_from_payload(payload)
 
 
 @router.get("/{doc_id}/file")
-async def download_file(doc_id: str):
-    doc_dir = DATA_DIR / doc_id
-    try:
-        index = _load_index(doc_dir)
-    except FileNotFoundError:
-        raise HTTPException(status_code=404, detail="Document not found")
-
-    file_path = doc_dir / "file.pdf"
+async def download_file(doc_id: str, db: Session = Depends(get_db)):
+    documento = _get_document_or_404(db, doc_id)
+    file_path = Path(documento.url) if documento.url else DATA_DIR / str(documento.documento_id) / "file.pdf"
     if not file_path.exists():
         raise HTTPException(status_code=404, detail="File not found")
-    return FileResponse(str(file_path), filename=file_path.name, media_type="application/pdf")
+    media_type = documento.tipo_mime or "application/pdf"
+    return FileResponse(str(file_path), filename=file_path.name, media_type=media_type)
 
 
 @router.get("/{doc_id}/chunks", response_model=DocumentChunksResponse)
-async def document_chunks(doc_id: str):
-    doc_dir = DATA_DIR / doc_id
-    if not doc_dir.exists():
-        raise HTTPException(status_code=404, detail="Document not found")
-
-    try:
-        index = _load_index(doc_dir)
-    except FileNotFoundError:
-        raise HTTPException(status_code=404, detail="Index not found")
-
-    sections = _summarize_sections(index.get("chunks", []))
+async def document_chunks(doc_id: str, db: Session = Depends(get_db)):
+    documento = _get_document_or_404(db, doc_id)
+    rows = _fetch_chunk_rows(db, documento.documento_id)
+    status = _document_status(db, documento.documento_id)
+    sections = _sections_from_rows(rows)
     chunks_payload = [
         ChunkSummary(
-            chunk_id=chunk.get("chunk_id") or f"c{idx}",
-            section=(chunk.get("section") or "General").strip() or "General",
-            text=chunk.get("text", ""),
+            chunk_id=str(chunk.chunk_id),
+            section=(section_label or "General").strip() or "General",
+            text=chunk.texto_contenido,
         )
-        for idx, chunk in enumerate(index.get("chunks", []))
+        for chunk, section_label in rows
     ]
 
     return DocumentChunksResponse(
-        doc_id=index.get("doc_id", doc_id),
-        filename=index.get("filename", ""),
-        status=index.get("status", "unknown"),
+        doc_id=str(documento.documento_id),
+        filename=documento.titulo_documento,
+        status=status,
         sections=sections,
         chunks=chunks_payload,
     )
 
 
 @router.get("/{doc_id}/sections")
-async def list_sections(doc_id: str):
-    doc_dir = DATA_DIR / doc_id
-    if not doc_dir.exists():
-        raise HTTPException(status_code=404, detail="Document not found")
-    try:
-        index = _load_index(doc_dir)
-    except FileNotFoundError:
-        raise HTTPException(status_code=404, detail="Index not found")
-
-    sections_payload = [
-        summary.model_dump() for summary in _summarize_sections(index.get("chunks", []))
-    ]
-    return {"doc_id": doc_id, "sections": sections_payload}
+async def list_sections(doc_id: str, db: Session = Depends(get_db)):
+    documento = _get_document_or_404(db, doc_id)
+    sections_payload = [summary.model_dump() for summary in _sections_for_document(db, documento.documento_id)]
+    return {"doc_id": str(documento.documento_id), "sections": sections_payload}
 
 
 @router.post("/{doc_id}/embeddings/compute")
-async def compute_embeddings(doc_id: str):
-    doc_dir = DATA_DIR / doc_id
-    if not doc_dir.exists():
-        raise HTTPException(status_code=404, detail="Document not found")
+async def compute_embeddings(doc_id: str, db: Session = Depends(get_db)):
+    documento = _get_document_or_404(db, doc_id)
+    return await _compute_embeddings_for_document(documento, db)
 
-    try:
-        index = _load_index(doc_dir)
-    except FileNotFoundError:
-        raise HTTPException(status_code=404, detail="Index not found")
 
-    pending_chunks = [chunk for chunk in index.get("chunks", []) if not chunk.get("embedding")]
-    if not pending_chunks:
-        return {"doc_id": doc_id, "status": "All chunks already have embeddings."}
-
-    try:
-        from google import genai
-    except ImportError:
-        raise HTTPException(status_code=503, detail="google.genai SDK no está instalado.")
-
-    api_key = os.getenv("GEMINI_API_KEY")
-    if not api_key:
-        raise HTTPException(status_code=503, detail="GEMINI_API_KEY no está configurada.")
-
-    texts = [chunk["text"] for chunk in pending_chunks]
-    batch_size = int(os.getenv("EMBED_BATCH_SIZE", "32"))
-    model_name = "gemini-embedding-001"
-
-    def run_batches():
-        try:
-            client = genai.Client(api_key=api_key)
-        except Exception as exc:
-            raise RuntimeError(f"No se pudo crear genai.Client: {exc}")
-
-        embed_cfg = None
-        try:
-            from google.genai import types as genai_types  # type: ignore
-            embed_cfg = genai_types.EmbedContentConfig(task_type="SEMANTIC_SIMILARITY")
-        except Exception:
-            embed_cfg = None
-
-        def _extract_single_embedding(resp):
-            embeddings_obj = getattr(resp, "embeddings", None)
-            if embeddings_obj:
-                first = embeddings_obj[0] if isinstance(embeddings_obj, (list, tuple)) else embeddings_obj
-                vector = getattr(first, "values", None) or getattr(first, "embedding", None)
-                if vector is not None:
-                    return vector
-            if isinstance(resp, dict):
-                vector = resp.get("embedding") or resp.get("values")
-                if vector is not None:
-                    return vector
-            return getattr(resp, "embedding", None) or getattr(resp, "values", None)
-
-        results: List[List[float]] = []
-        for start in range(0, len(texts), batch_size):
-            batch = texts[start : start + batch_size]
-            last_error = None
-
-            if hasattr(client, "models") and hasattr(client.models, "embed_content"):
-                try:
-                    if embed_cfg is not None:
-                        resp = client.models.embed_content(model=model_name, contents=batch, config=embed_cfg)
-                    else:
-                        resp = client.models.embed_content(model=model_name, contents=batch)
-
-                    embeddings = getattr(resp, "embeddings", None) or (
-                        resp.get("embeddings") if isinstance(resp, dict) else None
-                    )
-                    if not embeddings:
-                        raise RuntimeError("Respuesta sin embeddings")
-
-                    for emb in embeddings:
-                        values = getattr(emb, "values", None) or (
-                            emb.get("values") if isinstance(emb, dict) else None
-                        )
-                        if values is None:
-                            values = getattr(emb, "embedding", None) or (
-                                emb.get("embedding") if isinstance(emb, dict) else None
-                            )
-                        if values is None:
-                            raise RuntimeError("Objeto embedding sin valores")
-                        results.append(list(values))
-                    continue
-                except Exception as exc:  # pragma: no cover
-                    last_error = exc
-                    logger.debug("client.models.embed_content falló: %s", exc, exc_info=True)
-
-            try:
-                for text in batch:
-                    try:
-                        if embed_cfg is not None:
-                            resp2 = client.models.embed_content(
-                                model=model_name,
-                                contents=[text],
-                                config=embed_cfg,
-                            )
-                        else:
-                            resp2 = client.models.embed_content(model=model_name, contents=[text])
-                    except TypeError:
-                        if embed_cfg is not None:
-                            resp2 = client.models.embed_content(
-                                model=model_name,
-                                content=text,
-                                config=embed_cfg,
-                            )
-                        else:
-                            resp2 = client.models.embed_content(model=model_name, content=text)
-
-                    vector = _extract_single_embedding(resp2)
-                    if not vector:
-                        raise RuntimeError(
-                            f"Gemini no devolvió embedding (fallback). Resp: {resp2!r}"
-                        )
-                    results.append(list(vector))
-            except Exception as exc2:  # pragma: no cover
-                msg = f"Fallo obteniendo embeddings (primario: {last_error}; fallback: {exc2})"
-                logger.error(msg)
-                raise RuntimeError(msg)
-
-        if not results:
-            raise RuntimeError("Gemini devolvió 0 embeddings en todo el proceso")
-        return results
-
-    try:
-        embeddings = await asyncio.to_thread(run_batches)
-    except RuntimeError as exc:
-        raise HTTPException(status_code=502, detail=str(exc))
-
-    if len(embeddings) != len(pending_chunks):
-        raise HTTPException(status_code=500, detail="Mismatch entre embeddings devueltos y chunks enviados")
-
-    for chunk, vector in zip(pending_chunks, embeddings):
-        chunk["embedding"] = vector
-
-    index["embeddings_computed"] = True
-    index["status"] = "embeddings_done"
-    _save_index(doc_dir, index)
-
-    return {
-        "doc_id": doc_id,
-        "status": "Embeddings computed successfully.",
-        "chunks_processed": len(pending_chunks),
-    }
+@router.post("/embeddings/purge")
+async def purge_embeddings(
+    documento_id: Optional[str] = Query(default=None),
+    db: Session = Depends(get_db),
+):
+    query = db.query(models.Chunk)
+    if documento_id is not None:
+        documento = _get_document_or_404(db, documento_id)
+        query = query.filter(models.Chunk.documento_id == documento.documento_id)
+    updated = query.update({models.Chunk.embedding: None}, synchronize_session=False)
+    db.commit()
+    return {"chunks_updated": int(updated or 0)}
 
 
 @router.post("/{doc_id}/evaluate", response_model=EvalResponse)
-async def evaluate_doc(doc_id: str, body: EvalRequest):
-    doc_dir = DATA_DIR / doc_id
-    if not doc_dir.exists():
-        raise HTTPException(status_code=404, detail="Document not found")
-
-    try:
-        index = _load_index(doc_dir)
-    except FileNotFoundError:
-        raise HTTPException(status_code=404, detail="Index not found")
-
-    if not index.get("embeddings_computed"):
+async def evaluate_doc(doc_id: str, body: EvalRequest, db: Session = Depends(get_db)):
+    documento = _get_document_or_404(db, doc_id)
+    pending = (
+        db.query(func.count(models.Chunk.chunk_id))
+        .filter(models.Chunk.documento_id == documento.documento_id, models.Chunk.embedding.is_(None))
+        .scalar()
+        or 0
+    )
+    if pending:
         raise HTTPException(status_code=409, detail="Embeddings not computed for this document")
+
+    rows = _fetch_chunk_rows(db, documento.documento_id)
+    available_chunks = [
+        {
+            "chunk_id": str(chunk.chunk_id),
+            "text": chunk.texto_contenido,
+            "section": (section_label or "General").strip() or "General",
+            "embedding": _embedding_to_list(chunk.embedding),
+        }
+        for chunk, section_label in rows
+        if chunk.embedding is not None
+    ]
+
+    if body.section:
+        available_chunks = [c for c in available_chunks if c["section"] == body.section]
+
+    if not available_chunks:
+        raise HTTPException(status_code=404, detail="No hay chunks disponibles para la sección solicitada")
 
     try:
         import numpy as _np
-        from google import genai
-    except ImportError:
-        raise HTTPException(status_code=503, detail="Dependencias (google.genai, numpy) no instaladas.")
+    except ImportError as exc:
+        raise HTTPException(status_code=503, detail=f"numpy no está instalado: {exc}")
 
-    api_key = os.getenv("GEMINI_API_KEY")
-    if not api_key:
-        raise HTTPException(status_code=503, detail="GEMINI_API_KEY no está configurada.")
-
-    try:
-        gen_client = genai.Client(api_key=api_key)
-    except Exception as exc:
-        raise HTTPException(status_code=503, detail=f"No se pudo crear genai.Client: {exc}")
-
-    def _extract_single_embedding(resp):
-        embeddings_obj = getattr(resp, "embeddings", None)
-        if embeddings_obj:
-            first = embeddings_obj[0] if isinstance(embeddings_obj, (list, tuple)) else embeddings_obj
-            vector = getattr(first, "values", None) or getattr(first, "embedding", None)
-            if vector is not None:
-                return vector
-        if isinstance(resp, dict):
-            vector = resp.get("embedding") or resp.get("values")
-            if vector is not None:
-                return vector
-        return getattr(resp, "embedding", None) or getattr(resp, "values", None)
-
-    q_emb: Optional[List[float]] = None
-
-    try:
-        from google.genai import types as genai_types  # type: ignore
-        query_cfg = genai_types.EmbedContentConfig(task_type="SEMANTIC_SIMILARITY")
-    except Exception:
-        query_cfg = None
-
-    try:
-        kwargs = {"model": "gemini-embedding-001", "contents": [body.query]}
-        if query_cfg is not None:
-            kwargs["config"] = query_cfg
-        resp_q = gen_client.models.embed_content(**kwargs)
-        q_emb = _extract_single_embedding(resp_q)
-    except Exception as exc:
-        logger.debug("client.models.embed_content para query falló: %s", exc, exc_info=True)
-
-    if q_emb is None:
-        try:
-            resp_q2 = gen_client.models.embed_content(
-                model="gemini-embedding-001",
-                contents=[body.query],
-            )
-            q_emb = _extract_single_embedding(resp_q2)
-        except Exception as exc:
-            raise HTTPException(status_code=502, detail=f"Embedding query failed: {exc}")
-
-    if q_emb is None:
+    query_vector_list = await _embed_texts([body.query])
+    if not query_vector_list:
         raise HTTPException(status_code=502, detail="No se pudo obtener embedding para la query")
+    q_emb = query_vector_list[0]
 
     hits = []
-    for chunk in index.get("chunks", []):
+    for chunk in available_chunks:
         emb = chunk.get("embedding")
         if not emb:
             continue
@@ -566,16 +598,31 @@ async def evaluate_doc(doc_id: str, body: EvalRequest):
         score = float(a.dot(b) / (_np.linalg.norm(a) * _np.linalg.norm(b) + 1e-8))
         hits.append({"chunk_id": chunk["chunk_id"], "text": chunk["text"], "score": score})
 
-    hits_sorted = sorted(hits, key=lambda x: x["score"], reverse=True)[: body.top_k]
+    top_k = max(body.top_k, 1)
+    hits_sorted = sorted(hits, key=lambda x: x["score"], reverse=True)[:top_k]
     eval_text = None
 
     if body.use_llm:
         try:
-            prompt_parts = [f"Query: {body.query}\n\nTop context:\n"]
-            for hit in hits_sorted:
-                prompt_parts.append(f"- {hit['text']}\n")
-            prompt = "\n".join(prompt_parts) + "\n\nProvide a short evaluation/answer."
+            from google import genai
+        except ImportError as exc:
+            raise HTTPException(status_code=503, detail=f"google.genai no está instalado: {exc}")
 
+        api_key = os.getenv("GEMINI_API_KEY")
+        if not api_key:
+            raise HTTPException(status_code=503, detail="GEMINI_API_KEY no está configurada.")
+
+        try:
+            gen_client = genai.Client(api_key=api_key)
+        except Exception as exc:  # pragma: no cover
+            raise HTTPException(status_code=502, detail=f"No se pudo crear genai.Client: {exc}")
+
+        prompt_parts = [f"Query: {body.query}\n\nTop context:\n"]
+        for hit in hits_sorted:
+            prompt_parts.append(f"- {hit['text']}\n")
+        prompt = "\n".join(prompt_parts) + "\n\nProvide a short evaluation/answer."
+
+        try:
             resp = gen_client.models.generate_content(
                 model=os.getenv("RAG_LLM_MODEL", "gemini-2.5-flash"),
                 contents=prompt,
@@ -591,6 +638,6 @@ async def evaluate_doc(doc_id: str, body: EvalRequest):
             raise HTTPException(status_code=502, detail=f"LLM evaluation failed: {exc}")
 
     hits_out = [EvalHit(chunk_id=h["chunk_id"], text=h["text"], score=h["score"]) for h in hits_sorted]
-    return EvalResponse(doc_id=doc_id, hits=hits_out, evaluation=eval_text)
+    return EvalResponse(doc_id=str(documento.documento_id), hits=hits_out, evaluation=eval_text)
 
 
