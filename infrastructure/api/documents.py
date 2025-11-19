@@ -7,7 +7,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy import func
@@ -388,18 +388,11 @@ def _chunk_text(text: str, words_per_chunk: int = 200):
 @router.post("/upload", response_model=UploadResponse)
 async def upload_pdf(
     file: UploadFile = File(...),
-    profesor_id: Optional[int] = Form(None),
     db: Session = Depends(get_db),
 ):
     if not file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Solo se aceptan archivos PDF")
 
-    resolved_profesor_id: Optional[int] = None
-    if profesor_id is not None:
-        profesor = db.query(models.Profesor).filter(models.Profesor.profesor_id == profesor_id).first()
-        if profesor is None:
-            raise HTTPException(status_code=404, detail="Profesor no encontrado")
-        resolved_profesor_id = profesor_id
     documento: Optional[models.Documento] = None
     chunks_created = 0
 
@@ -413,8 +406,6 @@ async def upload_pdf(
         if existing:
             documento = existing
             _reset_document_contents(documento, db)
-            if resolved_profesor_id is not None:
-                documento.profesor_id = resolved_profesor_id
             documento.fecha_subida = datetime.utcnow()
             documento.tipo_mime = file.content_type or documento.tipo_mime
             logger.info(
@@ -427,7 +418,7 @@ async def upload_pdf(
                 titulo_documento=file.filename,
                 tipo_mime=file.content_type or "application/pdf",
                 url="",
-                profesor_id=resolved_profesor_id,
+                profesor_id=None,
                 fecha_subida=datetime.utcnow(),
             )
             db.add(documento)
