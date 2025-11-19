@@ -3,13 +3,13 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from typing import List, Optional
 from pathlib import Path
+import shutil
 import re
 import uuid
 import json
 import os
 import asyncio
 import logging
-from datetime import timedelta
 
 router = APIRouter(prefix="/grupo3-rag/documents", tags=["Documents"])
 
@@ -23,34 +23,7 @@ _SECTION_PATTERNS = [
     re.compile(r"^[0-9]{1,2}(\.[0-9]{1,2})*\s+[A-ZÁÉÍÓÚÑ].+"),
 ]
 
-# MinIO optional persistence
-MINIO_ENDPOINT = os.getenv("MINIO_ENDPOINT")
-MINIO_ACCESS_KEY = os.getenv("MINIO_ACCESS_KEY")
-MINIO_SECRET_KEY = os.getenv("MINIO_SECRET_KEY")
-MINIO_BUCKET = os.getenv("MINIO_BUCKET", "rag-documents")
-MINIO_SECURE = os.getenv("MINIO_SECURE", "true").lower() in ("1", "true", "yes")
 AUTO_EMBED_ON_UPLOAD = os.getenv("AUTO_EMBED_ON_UPLOAD", "false").lower() in ("1", "true", "yes")
-
-_minio_client = None
-if MINIO_ENDPOINT and MINIO_ACCESS_KEY and MINIO_SECRET_KEY:
-    try:
-        from minio import Minio
-
-        _minio_client = Minio(
-            MINIO_ENDPOINT,
-            access_key=MINIO_ACCESS_KEY,
-            secret_key=MINIO_SECRET_KEY,
-            secure=MINIO_SECURE,
-        )
-        try:
-            if not _minio_client.bucket_exists(MINIO_BUCKET):
-                _minio_client.make_bucket(MINIO_BUCKET)
-        except Exception as exc:  # pragma: no cover
-            logger.warning("No se pudo verificar/crear bucket en MinIO: %s", exc)
-            _minio_client = None
-    except Exception as exc:  # pragma: no cover
-        logger.warning("MinIO client no disponible: %s", exc)
-        _minio_client = None
 
 
 class UploadResponse(BaseModel):
@@ -80,12 +53,6 @@ class EvalResponse(BaseModel):
 def _save_index(doc_dir: Path, index: dict):
     with (doc_dir / "index.json").open("w", encoding="utf-8") as f:
         json.dump(index, f, ensure_ascii=False, indent=2)
-    if _minio_client is not None:
-        try:
-            object_name = f"{doc_dir.name}/index.json"
-            _minio_client.fput_object(MINIO_BUCKET, object_name, str(doc_dir / "index.json"))
-        except Exception as exc:  # pragma: no cover
-            logger.warning("Failed to upload index.json to MinIO: %s", exc)
 
 
 def _load_index(doc_dir: Path):
@@ -93,6 +60,22 @@ def _load_index(doc_dir: Path):
     if not idx_path.exists():
         raise FileNotFoundError("Index not found")
     return json.loads(idx_path.read_text(encoding="utf-8"))
+
+
+def _find_doc_dir_by_filename(filename: str) -> Optional[Path]:
+    for doc_dir in DATA_DIR.iterdir():
+        if not doc_dir.is_dir():
+            continue
+        idx_path = doc_dir / "index.json"
+        if not idx_path.exists():
+            continue
+        try:
+            meta = json.loads(idx_path.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if meta.get("filename") == filename:
+            return doc_dir
+    return None
 
 
 def _guess_section_label(line: str, current_section: str) -> str:
@@ -139,31 +122,18 @@ async def upload_pdf(file: UploadFile = File(...)):
     if not file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Solo se aceptan archivos PDF")
 
-    doc_id = uuid.uuid4().hex
+    existing_dir = _find_doc_dir_by_filename(file.filename)
+    if existing_dir is not None:
+        doc_id = existing_dir.name
+        shutil.rmtree(existing_dir, ignore_errors=True)
+    else:
+        doc_id = uuid.uuid4().hex
     doc_dir = DATA_DIR / doc_id
     doc_dir.mkdir(parents=True, exist_ok=True)
 
     file_path = doc_dir / "file.pdf"
     content = await file.read()
     file_path.write_bytes(content)
-
-    minio_object = None
-    minio_url = None
-    if _minio_client is not None:
-        try:
-            object_name = f"{doc_id}/{file.filename}"
-            _minio_client.fput_object(MINIO_BUCKET, object_name, str(file_path))
-            try:
-                minio_url = _minio_client.presigned_get_object(
-                    MINIO_BUCKET,
-                    object_name,
-                    expires=timedelta(hours=24),
-                )
-            except Exception:  # pragma: no cover
-                minio_url = None
-            minio_object = object_name
-        except Exception as exc:  # pragma: no cover
-            logger.warning("Error subiendo a MinIO: %s", exc)
 
     try:
         from pypdf import PdfReader
@@ -205,8 +175,6 @@ async def upload_pdf(file: UploadFile = File(...)):
         "chunks": index_chunks,
         "embeddings_computed": False,
         "status": "stored",
-        "minio_object": minio_object,
-        "minio_url": minio_url,
     }
     _save_index(doc_dir, index)
 
@@ -263,21 +231,6 @@ async def download_file(doc_id: str):
         index = _load_index(doc_dir)
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="Document not found")
-
-    minio_object = index.get("minio_object")
-    if minio_object and _minio_client is not None:
-        try:
-            signed = _minio_client.presigned_get_object(
-                MINIO_BUCKET,
-                minio_object,
-                expires=timedelta(hours=24),
-            )
-            return {"minio_url": signed}
-        except Exception:  # pragma: no cover
-            logger.warning("No se pudo generar URL presignada para %s", minio_object)
-
-    if index.get("minio_url"):
-        return {"minio_url": index.get("minio_url")}
 
     file_path = doc_dir / "file.pdf"
     if not file_path.exists():

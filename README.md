@@ -21,7 +21,6 @@ Sistema de procesamiento de documentos y generación de respuestas usando arquit
 - **Generación de Respuestas**: LLM local usando Ollama (modelo llama3.2)
 - **Procesamiento Asíncrono**: Celery workers para procesamiento en segundo plano
 - **API REST**: FastAPI con endpoints para carga de documentos y consultas
-- **Almacenamiento de Objetos**: MinIO para almacenar PDFs originales
 
 ## 🏗️ Arquitectura
 
@@ -43,7 +42,6 @@ rag-system/
 │       ├── database/              # Repositorios (PostgreSQL)
 │       ├── embedding/             # Servicios de embeddings
 │       ├── llm/                   # Servicios LLM (Ollama)
-│       └── minio/                 # Almacenamiento de objetos
 │
 └── infrastructure/                # Configuración e infraestructura
     ├── api/                       # Configuración FastAPI
@@ -70,9 +68,6 @@ rag-system/
 - **PostgreSQL**: Base de datos principal (VPS UTEC: 213.199.42.57)
 - **pgvector 0.3.6**: Extensión para búsqueda vectorial
 - **Redis**: Cache y broker de Celery (VPS UTEC: 213.199.42.57)
-
-### Almacenamiento
-- **MinIO 7.2.10**: Almacenamiento S3-compatible para PDFs
 
 ### DevOps
 - **Docker**: Contenedorización
@@ -107,11 +102,6 @@ Host: 213.199.42.57:6379
 ```bash
 # API FastAPI
 Puerto: 7001
-
-# MinIO
-API: 9000
-Console: 9001
-Credenciales: minioadmin/minioadmin
 
 # Ollama
 Puerto: 11434
@@ -157,11 +147,10 @@ El mismo archivo `docker-compose.yml` se usa para ambos entornos, controlado por
 El archivo `docker-compose.yml` incluye healthchecks para cada servicio:
 
 - **Ollama**: Verifica `/api/tags` endpoint
-- **MinIO**: Verifica `/minio/health/live` endpoint
 - **API**: Verifica `/health` endpoint (90s de start_period)
 - **Worker**: Verifica comando `celery inspect ping` (90s de start_period)
 
-Los servicios API y Worker esperan a que Ollama y MinIO estén saludables antes de iniciar (`depends_on` con `service_healthy`).
+Los servicios API y Worker esperan a que Ollama esté saludable antes de iniciar (`depends_on` con `service_healthy`).
 
 ## 💻 Desarrollo Local
 
@@ -268,26 +257,6 @@ docker compose down
 - LangChain >= 0.3.13
 - FastAPI >= 0.115.0
 - SQLAlchemy >= 2.0.36
-
-### MinIO no accesible desde containers
-
-**Causa**: Problemas de red entre contenedores
-
-**Solución**: Usar red de Docker Compose:
-```yaml
-networks:
-  rag_network:
-    name: rag_network_group3
-    driver: bridge
-```
-
-Y en servicios:
-```yaml
-services:
-  api:
-    networks:
-      - rag_network
-```
 
 ### Ollama no descarga modelos
 
