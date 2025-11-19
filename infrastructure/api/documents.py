@@ -177,12 +177,15 @@ def _store_pdf(documento_id: int, content: bytes) -> Path:
     return file_path
 
 
-def _delete_document(documento: models.Documento, db: Session) -> None:
+def _reset_document_contents(documento: models.Documento, db: Session) -> None:
     db.query(models.Chunk).filter(models.Chunk.documento_id == documento.documento_id).delete(synchronize_session=False)
     doc_dir = DATA_DIR / str(documento.documento_id)
     shutil.rmtree(doc_dir, ignore_errors=True)
-    db.delete(documento)
-    db.flush()
+
+
+def _raise_internal_error(context: str, exc: Exception) -> None:
+    logger.exception("%s: %s", context, exc)
+    raise HTTPException(status_code=500, detail=f"{context}. Detalle técnico: {exc}")
 
 
 def _serialize_document(documento: models.Documento, rows, status: str) -> dict:
@@ -212,10 +215,13 @@ async def _embed_texts(texts: List[str]) -> List[List[float]]:
         return []
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
+        logger.error("Llamada a embeddings sin GEMINI_API_KEY configurada")
         raise HTTPException(status_code=503, detail="GEMINI_API_KEY no está configurada.")
+    logger.debug("Solicitando %s embeddings a Gemini", len(texts))
     try:
         return await asyncio.to_thread(_run_embedding_batches, texts, api_key)
     except RuntimeError as exc:
+        logger.error("Fallo generando embeddings: %s", exc)
         raise HTTPException(status_code=502, detail=str(exc))
 
 
@@ -319,9 +325,20 @@ async def _compute_embeddings_for_document(documento: models.Documento, db: Sess
             "chunks_processed": 0,
         }
 
+    logger.info(
+        "Computando embeddings para doc_id=%s (pendientes=%s)",
+        documento.documento_id,
+        len(pending_chunks),
+    )
     texts = [chunk.texto_contenido for chunk in pending_chunks]
     embeddings = await _embed_texts(texts)
     if len(embeddings) != len(pending_chunks):
+        logger.error(
+            "Gemini devolvió %s embeddings para %s chunks (doc_id=%s)",
+            len(embeddings),
+            len(pending_chunks),
+            documento.documento_id,
+        )
         raise HTTPException(status_code=500, detail="Gemini devolvió una cantidad inconsistente de embeddings")
 
     for chunk, vector in zip(pending_chunks, embeddings):
@@ -393,54 +410,92 @@ async def upload_pdf(
         raise HTTPException(status_code=400, detail="Solo se aceptan archivos PDF")
 
     resolved_profesor_id = _resolve_profesor_id(db, profesor_id)
-
-    existing = (
-        db.query(models.Documento)
-        .filter(models.Documento.titulo_documento == file.filename)
-        .first()
-    )
-    if existing:
-        _delete_document(existing, db)
-
-    documento = models.Documento(
-        titulo_documento=file.filename,
-        tipo_mime=file.content_type or "application/pdf",
-        url="",
-        profesor_id=resolved_profesor_id,
-        fecha_subida=datetime.utcnow(),
-    )
-    db.add(documento)
-    db.flush()
-
-    file_bytes = await file.read()
-    file_path = _store_pdf(documento.documento_id, file_bytes)
-    documento.url = str(file_path.resolve())
-
+    documento: Optional[models.Documento] = None
     chunks_created = 0
+
     try:
-        from pypdf import PdfReader
+        existing = (
+            db.query(models.Documento)
+            .filter(models.Documento.titulo_documento == file.filename)
+            .first()
+        )
 
-        reader = PdfReader(str(file_path))
-        pages = [page.extract_text() or "" for page in reader.pages]
-        full_text = "\n".join(pages).strip()
-        if full_text:
-            chunk_dicts = _chunk_text(full_text)
-            for idx, chunk_data in enumerate(chunk_dicts):
-                chunk_row = models.Chunk(
-                    documento_id=documento.documento_id,
-                    texto_contenido=chunk_data["text"],
-                    embedding=None,
-                    pagina_origen=None,
-                    indice_en_documento=idx,
+        if existing:
+            documento = existing
+            _reset_document_contents(documento, db)
+            documento.profesor_id = resolved_profesor_id
+            documento.fecha_subida = datetime.utcnow()
+            documento.tipo_mime = file.content_type or documento.tipo_mime
+            logger.info(
+                "Reemplazando documento existente doc_id=%s filename=%s",
+                documento.documento_id,
+                file.filename,
+            )
+        else:
+            documento = models.Documento(
+                titulo_documento=file.filename,
+                tipo_mime=file.content_type or "application/pdf",
+                url="",
+                profesor_id=resolved_profesor_id,
+                fecha_subida=datetime.utcnow(),
+            )
+            db.add(documento)
+            db.flush()
+            logger.info("Registrando nuevo documento doc_id=%s filename=%s", documento.documento_id, file.filename)
+
+        file_bytes = await file.read()
+        file_path = _store_pdf(documento.documento_id, file_bytes)
+        documento.url = str(file_path.resolve())
+        logger.debug("Archivo persistido en %s (doc_id=%s)", documento.url, documento.documento_id)
+
+        try:
+            from pypdf import PdfReader
+        except ImportError as exc:
+            raise HTTPException(
+                status_code=503,
+                detail="Dependencia pypdf no está instalada; instale 'pypdf' para procesar PDFs.",
+            ) from exc
+
+        try:
+            reader = PdfReader(str(file_path))
+            pages = [page.extract_text() or "" for page in reader.pages]
+            full_text = "\n".join(pages).strip()
+            if full_text:
+                chunk_dicts = _chunk_text(full_text)
+                for idx, chunk_data in enumerate(chunk_dicts):
+                    chunk_row = models.Chunk(
+                        documento_id=documento.documento_id,
+                        texto_contenido=chunk_data["text"],
+                        embedding=None,
+                        pagina_origen=None,
+                        indice_en_documento=idx,
+                    )
+                    section_label = (chunk_data.get("section") or "General").strip() or "General"
+                    chunk_row.metadata_section = models.ChunkSection(section_label=section_label[:255])
+                    db.add(chunk_row)
+                chunks_created = len(chunk_dicts)
+                logger.debug(
+                    "Doc_id=%s chunking completado con %s chunks",
+                    documento.documento_id,
+                    chunks_created,
                 )
-                section_label = (chunk_data.get("section") or "General").strip() or "General"
-                chunk_row.metadata_section = models.ChunkSection(section_label=section_label[:255])
-                db.add(chunk_row)
-            chunks_created = len(chunk_dicts)
-    except Exception as exc:  # pragma: no cover
-        logger.warning("No se pudo extraer texto de %s: %s", file.filename, exc)
+            else:
+                logger.warning("El PDF %s no arrojó texto; no se generaron chunks", file.filename)
+        except Exception as exc:  # pragma: no cover
+            raise HTTPException(
+                status_code=500,
+                detail=f"No se pudo extraer texto del PDF '{file.filename}'. Detalle técnico: {exc}",
+            ) from exc
 
-    db.commit()
+        db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as exc:
+        db.rollback()
+        context = f"Error inesperado al guardar el documento '{file.filename}'"
+        _raise_internal_error(context, exc)
+
     status_out = _document_status(db, documento.documento_id)
 
     if AUTO_EMBED_ON_UPLOAD and chunks_created:
@@ -449,7 +504,7 @@ async def upload_pdf(
             status_out = "embeddings_done"
         except HTTPException as exc:  # pragma: no cover
             logger.warning(
-                "Auto compute embeddings falló para %s: %s",
+                "Auto compute embeddings falló para doc_id=%s: %s",
                 documento.documento_id,
                 exc.detail,
             )
@@ -550,94 +605,108 @@ async def purge_embeddings(
 
 @router.post("/{doc_id}/evaluate", response_model=EvalResponse)
 async def evaluate_doc(doc_id: str, body: EvalRequest, db: Session = Depends(get_db)):
-    documento = _get_document_or_404(db, doc_id)
-    pending = (
-        db.query(func.count(models.Chunk.chunk_id))
-        .filter(models.Chunk.documento_id == documento.documento_id, models.Chunk.embedding.is_(None))
-        .scalar()
-        or 0
-    )
-    if pending:
-        raise HTTPException(status_code=409, detail="Embeddings not computed for this document")
-
-    rows = _fetch_chunk_rows(db, documento.documento_id)
-    available_chunks = [
-        {
-            "chunk_id": str(chunk.chunk_id),
-            "text": chunk.texto_contenido,
-            "section": (section_label or "General").strip() or "General",
-            "embedding": _embedding_to_list(chunk.embedding),
-        }
-        for chunk, section_label in rows
-        if chunk.embedding is not None
-    ]
-
-    if body.section:
-        available_chunks = [c for c in available_chunks if c["section"] == body.section]
-
-    if not available_chunks:
-        raise HTTPException(status_code=404, detail="No hay chunks disponibles para la sección solicitada")
-
     try:
-        import numpy as _np
-    except ImportError as exc:
-        raise HTTPException(status_code=503, detail=f"numpy no está instalado: {exc}")
+        documento = _get_document_or_404(db, doc_id)
+        pending = (
+            db.query(func.count(models.Chunk.chunk_id))
+            .filter(models.Chunk.documento_id == documento.documento_id, models.Chunk.embedding.is_(None))
+            .scalar()
+            or 0
+        )
+        if pending:
+            raise HTTPException(status_code=409, detail="Embeddings no están listos para este documento")
 
-    query_vector_list = await _embed_texts([body.query])
-    if not query_vector_list:
-        raise HTTPException(status_code=502, detail="No se pudo obtener embedding para la query")
-    q_emb = query_vector_list[0]
+        rows = _fetch_chunk_rows(db, documento.documento_id)
+        available_chunks = [
+            {
+                "chunk_id": str(chunk.chunk_id),
+                "text": chunk.texto_contenido,
+                "section": (section_label or "General").strip() or "General",
+                "embedding": _embedding_to_list(chunk.embedding),
+            }
+            for chunk, section_label in rows
+            if chunk.embedding is not None
+        ]
 
-    hits = []
-    for chunk in available_chunks:
-        emb = chunk.get("embedding")
-        if not emb:
-            continue
-        a = _np.array(emb, dtype=float)
-        b = _np.array(q_emb, dtype=float)
-        score = float(a.dot(b) / (_np.linalg.norm(a) * _np.linalg.norm(b) + 1e-8))
-        hits.append({"chunk_id": chunk["chunk_id"], "text": chunk["text"], "score": score})
+        if body.section:
+            available_chunks = [c for c in available_chunks if c["section"] == body.section]
 
-    top_k = max(body.top_k, 1)
-    hits_sorted = sorted(hits, key=lambda x: x["score"], reverse=True)[:top_k]
-    eval_text = None
-
-    if body.use_llm:
-        try:
-            from google import genai
-        except ImportError as exc:
-            raise HTTPException(status_code=503, detail=f"google.genai no está instalado: {exc}")
-
-        api_key = os.getenv("GEMINI_API_KEY")
-        if not api_key:
-            raise HTTPException(status_code=503, detail="GEMINI_API_KEY no está configurada.")
-
-        try:
-            gen_client = genai.Client(api_key=api_key)
-        except Exception as exc:  # pragma: no cover
-            raise HTTPException(status_code=502, detail=f"No se pudo crear genai.Client: {exc}")
-
-        prompt_parts = [f"Query: {body.query}\n\nTop context:\n"]
-        for hit in hits_sorted:
-            prompt_parts.append(f"- {hit['text']}\n")
-        prompt = "\n".join(prompt_parts) + "\n\nProvide a short evaluation/answer."
-
-        try:
-            resp = gen_client.models.generate_content(
-                model=os.getenv("RAG_LLM_MODEL", "gemini-2.5-flash"),
-                contents=prompt,
+        if not available_chunks:
+            raise HTTPException(
+                status_code=404,
+                detail="No hay chunks con embeddings para la sección solicitada (verifique /sections)",
             )
-            eval_text = getattr(resp, "text", None)
-            if not eval_text and isinstance(resp, dict):
-                candidates = resp.get("candidates") or []
-                if candidates and isinstance(candidates[0], dict):
-                    eval_text = candidates[0].get("content") or candidates[0].get("text")
-            if not eval_text:
-                eval_text = str(resp)
-        except Exception as exc:
-            raise HTTPException(status_code=502, detail=f"LLM evaluation failed: {exc}")
 
-    hits_out = [EvalHit(chunk_id=h["chunk_id"], text=h["text"], score=h["score"]) for h in hits_sorted]
-    return EvalResponse(doc_id=str(documento.documento_id), hits=hits_out, evaluation=eval_text)
+        try:
+            import numpy as _np
+        except ImportError as exc:
+            raise HTTPException(status_code=503, detail=f"numpy no está instalado: {exc}")
+
+        query_vector_list = await _embed_texts([body.query])
+        if not query_vector_list:
+            raise HTTPException(status_code=502, detail="No se pudo obtener embedding para la query")
+        q_emb = query_vector_list[0]
+
+        hits = []
+        for chunk in available_chunks:
+            emb = chunk.get("embedding")
+            if not emb:
+                continue
+            a = _np.array(emb, dtype=float)
+            b = _np.array(q_emb, dtype=float)
+            score = float(a.dot(b) / (_np.linalg.norm(a) * _np.linalg.norm(b) + 1e-8))
+            hits.append({"chunk_id": chunk["chunk_id"], "text": chunk["text"], "score": score})
+
+        if not hits:
+            raise HTTPException(
+                status_code=404,
+                detail="No se pudieron calcular scores; verifique que existan embeddings almacenados",
+            )
+
+        top_k = max(body.top_k, 1)
+        hits_sorted = sorted(hits, key=lambda x: x["score"], reverse=True)[:top_k]
+        eval_text = None
+
+        if body.use_llm:
+            try:
+                from google import genai
+            except ImportError as exc:
+                raise HTTPException(status_code=503, detail=f"google.genai no está instalado: {exc}")
+
+            api_key = os.getenv("GEMINI_API_KEY")
+            if not api_key:
+                raise HTTPException(status_code=503, detail="GEMINI_API_KEY no está configurada.")
+
+            try:
+                gen_client = genai.Client(api_key=api_key)
+            except Exception as exc:  # pragma: no cover
+                raise HTTPException(status_code=502, detail=f"No se pudo crear genai.Client: {exc}")
+
+            prompt_parts = [f"Query: {body.query}\n\nTop context:\n"]
+            for hit in hits_sorted:
+                prompt_parts.append(f"- {hit['text']}\n")
+            prompt = "\n".join(prompt_parts) + "\n\nProvide a short evaluation/answer."
+
+            try:
+                resp = gen_client.models.generate_content(
+                    model=os.getenv("RAG_LLM_MODEL", "gemini-2.5-flash"),
+                    contents=prompt,
+                )
+                eval_text = getattr(resp, "text", None)
+                if not eval_text and isinstance(resp, dict):
+                    candidates = resp.get("candidates") or []
+                    if candidates and isinstance(candidates[0], dict):
+                        eval_text = candidates[0].get("content") or candidates[0].get("text")
+                if not eval_text:
+                    eval_text = str(resp)
+            except Exception as exc:
+                raise HTTPException(status_code=502, detail=f"LLM evaluation failed: {exc}")
+
+        hits_out = [EvalHit(chunk_id=h["chunk_id"], text=h["text"], score=h["score"]) for h in hits_sorted]
+        return EvalResponse(doc_id=str(documento.documento_id), hits=hits_out, evaluation=eval_text)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        _raise_internal_error(f"Error inesperado ejecutando evaluate para doc_id={doc_id}", exc)
 
 
