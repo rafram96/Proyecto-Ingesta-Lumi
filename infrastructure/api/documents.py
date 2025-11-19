@@ -110,6 +110,16 @@ def _summarize_sections(chunks: List[dict]) -> List[SectionSummary]:
     return [SectionSummary(name=sec, chunks=counts.get(sec, 0)) for sec in ordered_sections]
 
 
+def _strip_embeddings(index: dict) -> dict:
+    sanitized = dict(index)
+    sanitized_chunks = []
+    for chunk in index.get("chunks", []):
+        sanitized_chunk = {k: v for k, v in chunk.items() if k != "embedding"}
+        sanitized_chunks.append(sanitized_chunk)
+    sanitized["chunks"] = sanitized_chunks
+    return sanitized
+
+
 def _guess_section_label(line: str, current_section: str) -> str:
     stripped = line.strip()
     if not stripped:
@@ -254,6 +264,18 @@ async def get_document(doc_id: str):
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="Index not found")
     return index
+
+
+@router.get("/{doc_id}/no-embeddings")
+async def get_document_without_embeddings(doc_id: str):
+    doc_dir = DATA_DIR / doc_id
+    if not doc_dir.exists():
+        raise HTTPException(status_code=404, detail="Document not found")
+    try:
+        index = _load_index(doc_dir)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Index not found")
+    return _strip_embeddings(index)
 
 
 @router.get("/{doc_id}/file")
