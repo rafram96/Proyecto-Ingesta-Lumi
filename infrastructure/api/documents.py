@@ -86,21 +86,6 @@ def _parse_doc_id(doc_id: str) -> int:
         raise HTTPException(status_code=400, detail="doc_id debe ser un entero válido")
 
 
-def _resolve_profesor_id(db: Session, profesor_id: Optional[int]) -> int:
-    if profesor_id is not None:
-        profesor = db.query(models.Profesor).filter(models.Profesor.profesor_id == profesor_id).first()
-        if profesor is None:
-            raise HTTPException(status_code=404, detail="Profesor no encontrado")
-        return profesor_id
-
-    profesor = db.query(models.Profesor).order_by(models.Profesor.profesor_id).first()
-    if profesor is None:
-        raise HTTPException(
-            status_code=400,
-            detail="Debe registrar al menos un profesor antes de subir documentos",
-        )
-    return profesor.profesor_id
-
 
 def _get_document_or_404(db: Session, doc_id: str) -> models.Documento:
     documento_id = _parse_doc_id(doc_id)
@@ -409,7 +394,12 @@ async def upload_pdf(
     if not file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Solo se aceptan archivos PDF")
 
-    resolved_profesor_id = _resolve_profesor_id(db, profesor_id)
+    resolved_profesor_id: Optional[int] = None
+    if profesor_id is not None:
+        profesor = db.query(models.Profesor).filter(models.Profesor.profesor_id == profesor_id).first()
+        if profesor is None:
+            raise HTTPException(status_code=404, detail="Profesor no encontrado")
+        resolved_profesor_id = profesor_id
     documento: Optional[models.Documento] = None
     chunks_created = 0
 
@@ -423,7 +413,8 @@ async def upload_pdf(
         if existing:
             documento = existing
             _reset_document_contents(documento, db)
-            documento.profesor_id = resolved_profesor_id
+            if resolved_profesor_id is not None:
+                documento.profesor_id = resolved_profesor_id
             documento.fecha_subida = datetime.utcnow()
             documento.tipo_mime = file.content_type or documento.tipo_mime
             logger.info(

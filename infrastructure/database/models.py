@@ -132,9 +132,9 @@ class Documento(Base):
     tipo_mime: Mapped[str] = mapped_column(String(50), nullable=False)
     url: Mapped[str] = mapped_column(Text, unique=True, nullable=False) # UNIQUE y Formato URL válido
     fecha_subida: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), default=datetime.utcnow)
-    profesor_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("profesor.profesor_id"), nullable=False) # Relación con el profesor que subió
+    profesor_id: Mapped[Optional[int]] = mapped_column(BigInteger, ForeignKey("profesor.profesor_id"), nullable=True) # Relación opcional con profesor
 
-    profesor: Mapped["Profesor"] = relationship("Profesor", back_populates="documentos_subidos")
+    profesor: Mapped[Optional["Profesor"]] = relationship("Profesor", back_populates="documentos_subidos")
     chunks: Mapped[List["Chunk"]] = relationship("Chunk", back_populates="documento")
     quizzes: Mapped[List["Quiz"]] = relationship("Quiz", back_populates="documento_fuente")
 
