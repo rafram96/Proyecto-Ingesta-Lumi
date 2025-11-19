@@ -1,7 +1,7 @@
 from fastapi import APIRouter, UploadFile, File, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
-from typing import List, Optional
+from typing import Dict, List, Optional
 from pathlib import Path
 import shutil
 import re
@@ -50,6 +50,25 @@ class EvalResponse(BaseModel):
     evaluation: Optional[str] = None
 
 
+class SectionSummary(BaseModel):
+    name: str
+    chunks: int
+
+
+class ChunkSummary(BaseModel):
+    chunk_id: str
+    section: str
+    text: str
+
+
+class DocumentChunksResponse(BaseModel):
+    doc_id: str
+    filename: str
+    status: str
+    sections: List[SectionSummary]
+    chunks: List[ChunkSummary]
+
+
 def _save_index(doc_dir: Path, index: dict):
     with (doc_dir / "index.json").open("w", encoding="utf-8") as f:
         json.dump(index, f, ensure_ascii=False, indent=2)
@@ -76,6 +95,19 @@ def _find_doc_dir_by_filename(filename: str) -> Optional[Path]:
         if meta.get("filename") == filename:
             return doc_dir
     return None
+
+
+def _summarize_sections(chunks: List[dict]) -> List[SectionSummary]:
+    ordered_sections: List[str] = []
+    counts: Dict[str, int] = {}
+    for chunk in chunks:
+        section = (chunk.get("section") or "General").strip() or "General"
+        if section not in counts:
+            counts[section] = 0
+            ordered_sections.append(section)
+        counts[section] += 1
+
+    return [SectionSummary(name=sec, chunks=counts.get(sec, 0)) for sec in ordered_sections]
 
 
 def _guess_section_label(line: str, current_section: str) -> str:
@@ -238,6 +270,36 @@ async def download_file(doc_id: str):
     return FileResponse(str(file_path), filename=file_path.name, media_type="application/pdf")
 
 
+@router.get("/{doc_id}/chunks", response_model=DocumentChunksResponse)
+async def document_chunks(doc_id: str):
+    doc_dir = DATA_DIR / doc_id
+    if not doc_dir.exists():
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    try:
+        index = _load_index(doc_dir)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Index not found")
+
+    sections = _summarize_sections(index.get("chunks", []))
+    chunks_payload = [
+        ChunkSummary(
+            chunk_id=chunk.get("chunk_id") or f"c{idx}",
+            section=(chunk.get("section") or "General").strip() or "General",
+            text=chunk.get("text", ""),
+        )
+        for idx, chunk in enumerate(index.get("chunks", []))
+    ]
+
+    return DocumentChunksResponse(
+        doc_id=index.get("doc_id", doc_id),
+        filename=index.get("filename", ""),
+        status=index.get("status", "unknown"),
+        sections=sections,
+        chunks=chunks_payload,
+    )
+
+
 @router.get("/{doc_id}/sections")
 async def list_sections(doc_id: str):
     doc_dir = DATA_DIR / doc_id
@@ -248,17 +310,8 @@ async def list_sections(doc_id: str):
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="Index not found")
 
-    ordered_sections: List[str] = []
-    counts = {}
-    for chunk in index.get("chunks", []):
-        section = (chunk.get("section") or "General").strip() or "General"
-        if section not in counts:
-            counts[section] = 0
-            ordered_sections.append(section)
-        counts[section] += 1
-
     sections_payload = [
-        {"name": section, "chunks": counts.get(section, 0)} for section in ordered_sections
+        summary.model_dump() for summary in _summarize_sections(index.get("chunks", []))
     ]
     return {"doc_id": doc_id, "sections": sections_payload}
 
