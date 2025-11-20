@@ -361,12 +361,30 @@ async def fix_chunk_embedding():
             preferred=DEFAULT_DB_SCHEMA,
         )
         column = "embedding"
+        temp_column = "embedding_temp"
         with engine.begin() as connection:
             connection.execute(
                 text(
-                    f'ALTER TABLE "{target_schema}"."chunktexto"'
-                    f' ALTER COLUMN "{column}" TYPE vector(768)'
-                    f' USING "{column}"::vector'
+                    f'ALTER TABLE "{target_schema}"."chunktexto" '
+                    f'ADD COLUMN IF NOT EXISTS "{temp_column}" vector(768)'
+                )
+            )
+            connection.execute(
+                text(
+                    f'UPDATE "{target_schema}"."chunktexto" '
+                    f'SET "{temp_column}" = "{column}"::vector'
+                )
+            )
+            connection.execute(
+                text(
+                    f'ALTER TABLE "{target_schema}"."chunktexto" '
+                    f'DROP COLUMN "{column}"'
+                )
+            )
+            connection.execute(
+                text(
+                    f'ALTER TABLE "{target_schema}"."chunktexto" '
+                    f'RENAME COLUMN "{temp_column}" TO "{column}"'
                 )
             )
         return {
