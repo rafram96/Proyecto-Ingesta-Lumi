@@ -11,6 +11,7 @@ services:
       - "7001:8000"
     volumes:
       - .:/app
+      - data_documents:/app/data/documents
     environment:
       # PostgreSQL (VPS Remoto - UTEC)
       POSTGRES_HOST: ${POSTGRES_HOST:-213.199.42.57}
@@ -31,6 +32,7 @@ services:
       target: worker_runner
     volumes:
       - .:/app
+      - data_documents:/app/data/documents
     environment:
       # PostgreSQL (VPS Remoto - UTEC)
       POSTGRES_HOST: ${POSTGRES_HOST:-213.199.42.57}
@@ -44,4 +46,9 @@ services:
       REDIS_PORT: ${REDIS_PORT:-6379}
 
 volumes:
-  # volumenes generales (si se necesitan más adelante)
+  data_documents:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${PWD}/data/documents
