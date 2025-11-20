@@ -3,6 +3,7 @@ import logging
 import os
 import re
 import shutil
+import traceback
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -307,6 +308,13 @@ async def _compute_embeddings_for_document(documento: models.Documento, db: Sess
         .all()
     )
     logger.debug("doc_id=%s pending_chunks=%s", documento.documento_id, len(pending_chunks))
+    if pending_chunks:
+        sample = pending_chunks[:3]
+        logger.debug(
+            "Primeros chunks doc_id=%s: %s",
+            documento.documento_id,
+            [chunk.texto_contenido[:80].strip() for chunk in sample],
+        )
     if not pending_chunks:
         return {
             "doc_id": str(documento.documento_id),
@@ -320,20 +328,27 @@ async def _compute_embeddings_for_document(documento: models.Documento, db: Sess
         len(pending_chunks),
     )
     texts = [chunk.texto_contenido for chunk in pending_chunks]
-    embeddings = await _embed_texts(texts)
-    logger.debug(
-        "Gemini embeddings length=%s pending_chunks=%s",
-        len(embeddings),
-        len(pending_chunks),
-    )
-    if len(embeddings) != len(pending_chunks):
-        logger.error(
-            "Gemini devolvió %s embeddings para %s chunks (doc_id=%s)",
-            len(embeddings),
-            len(pending_chunks),
-            documento.documento_id,
-        )
-        raise HTTPException(status_code=500, detail="Gemini devolvió una cantidad inconsistente de embeddings")
+    try:
+        embeddings = await _embed_texts(texts)
+    except HTTPException as exc:
+        logger.error("Fallo al calcular embeddings doc_id=%s: %s", documento.documento_id, exc.detail)
+        try:
+            embeddings = await _embed_texts(texts)
+        except HTTPException as exc:
+            logger.error("Fallo al calcular embeddings doc_id=%s: %s", documento.documento_id, exc.detail)
+            raise
+        except Exception as exc:
+            tb = traceback.format_exc()
+            logger.error("Fallo inesperado llamando embeddings doc_id=%s: %s", documento.documento_id, tb)
+            raise HTTPException(
+                status_code=500,
+                detail={
+                    "message": f"Error inesperado generando embeddings: {exc}",
+                    "traceback": tb,
+                },
+            )
+        if not embeddings or len(embeddings) != len(pending_chunks):
+            raise HTTPException(status_code=500, detail="Gemini devolvió una cantidad inconsistente de embeddings")
 
     for chunk, vector in zip(pending_chunks, embeddings):
         chunk.embedding = vector
@@ -609,10 +624,28 @@ async def compute_embeddings(doc_id: str, db: Session = Depends(get_db)):
     except HTTPException:
         raise
     except Exception as exc:
-        logger.exception("Error inesperado en embeddings compute doc_id=%s", documento.documento_id)
+        rows = _fetch_chunk_rows(db, documento.documento_id)
+        pending_chunks = [chunk for chunk, _ in rows if chunk.embedding is None]
+        pending_ids = [str(chunk.chunk_id) for chunk in pending_chunks[:5]]
+        status = _document_status(db, documento.documento_id)
+        tb = traceback.format_exc()
+        logger.error(
+            "Fallo inesperado en embeddings compute doc_id=%s status=%s pending=%s pending_ids=%s",
+            documento.documento_id,
+            status,
+            len(pending_chunks),
+            pending_ids,
+            exc_info=True,
+        )
+        logger.debug("Traceback completo: %s", tb)
         raise HTTPException(
             status_code=500,
-            detail=f"Error inesperado generando embeddings para doc_id={doc_id}",
+            detail={
+                "message": f"Error inesperado generando embeddings para doc_id={doc_id}",
+                "pending_chunks": len(pending_chunks),
+                "pending_sample": pending_ids,
+                "traceback": tb,
+            },
         )
 
 
