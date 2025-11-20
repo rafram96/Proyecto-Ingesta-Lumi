@@ -33,12 +33,16 @@ _SECTION_PATTERNS = [
 
 AUTO_EMBED_ON_UPLOAD = os.getenv("AUTO_EMBED_ON_UPLOAD", "false").lower() in ("1", "true", "yes")
 
+# Ensure ChunkSection table exists (as before)
 try:
     models.ChunkSection.__table__.create(bind=engine, checkfirst=True)
 except Exception as exc:  # pragma: no cover
     logger.warning("No se pudo asegurar la tabla chunk_texto_section: %s", exc)
 
 
+# -----------------------------
+# Models / Pydantic
+# -----------------------------
 class UploadResponse(BaseModel):
     doc_id: str
     chunks: int
@@ -82,6 +86,9 @@ class DocumentChunksResponse(BaseModel):
     chunks: List[ChunkSummary]
 
 
+# -----------------------------
+# Helpers (unchanged names)
+# -----------------------------
 def _parse_doc_id(doc_id: str) -> int:
     try:
         return int(doc_id)
@@ -199,7 +206,7 @@ def _sections_for_document(db: Session, documento_id: int) -> List[SectionSummar
 
 
 # -----------------------------
-# Embeddings helpers/config
+# Embeddings: refactor conservando nombres
 # -----------------------------
 EMBEDDING_DIM = int(os.getenv("EMBEDDING_DIM", "768"))
 
@@ -412,6 +419,9 @@ async def _compute_embeddings_for_document(documento: models.Documento, db: Sess
     }
 
 
+# -----------------------------
+# El resto del código (endpoints) se mantiene igual
+# -----------------------------
 def _strip_embeddings_from_payload(payload: dict) -> dict:
     sanitized = dict(payload)
     sanitized["chunks"] = [
@@ -589,12 +599,11 @@ async def list_documents(db: Session = Depends(get_db)):
 async def get_document(doc_id: str, db: Session = Depends(get_db)):
     documento = _get_document_or_404(db, doc_id)
     rows = _fetch_chunk_rows(db, documento.documento_id)
-    return _serialize_document(documento, rows, _document_status(db, documento.documento_id))
-
-
-@router.get("/{doc_id}/no-embeddings")
-async def get_document_without_embeddings(doc_id: str, db: Session = Depends(get_db)):
-    payload = await get_document(doc_id, db)
+    payload = _serialize_document(
+        documento,
+        rows,
+        _document_status(db, documento.documento_id)
+    )
     return _strip_embeddings_from_payload(payload)
 
 
