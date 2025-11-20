@@ -187,7 +187,6 @@ async def generate_evaluation(payload: EvaluationRequest, db: Session = Depends(
     if payload.documento_db_id is not None:
         documento_db = db.query(models.Documento).filter(
             models.Documento.documento_id == payload.documento_db_id,
-            models.Documento.profesor_id == payload.profesor_id,
         ).first()
         if documento_db is None:
             raise HTTPException(status_code=404, detail="Documento en base de datos no encontrado para el profesor")

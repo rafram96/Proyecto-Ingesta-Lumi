@@ -105,7 +105,6 @@ class Profesor(Base):
 
     usuario: Mapped["Usuario"] = relationship("Usuario", back_populates="profesor")
     aulas: Mapped[List["Aula"]] = relationship("Aula", back_populates="profesor")
-    documentos_subidos: Mapped[List["Documento"]] = relationship("Documento", back_populates="profesor")
     quizzes: Mapped[List["Quiz"]] = relationship("Quiz", back_populates="profesor")
 
 
@@ -128,14 +127,12 @@ class Aula(Base):
 class Documento(Base):
     __tablename__ = "documentotexto"
 
-    documento_id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True) # Cambiado a BigInt por consistencia
+    documento_id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
     titulo_documento: Mapped[str] = mapped_column(String(120), nullable=False)
     tipo_mime: Mapped[str] = mapped_column(String(50), nullable=False)
-    url: Mapped[str] = mapped_column(Text, unique=True, nullable=False) # UNIQUE y Formato URL válido
+    url: Mapped[str] = mapped_column(Text, unique=True, nullable=False)
     fecha_subida: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), default=datetime.utcnow)
-    profesor_id: Mapped[Optional[int]] = mapped_column(BigInteger, ForeignKey("profesor.profesor_id"), nullable=True) # Relación opcional con profesor
 
-    profesor: Mapped[Optional["Profesor"]] = relationship("Profesor", back_populates="documentos_subidos")
     chunks: Mapped[List["Chunk"]] = relationship("Chunk", back_populates="documento")
     quizzes: Mapped[List["Quiz"]] = relationship("Quiz", back_populates="documento_fuente")
 

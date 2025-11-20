@@ -15,7 +15,7 @@ Sistema de procesamiento de documentos y generación de respuestas usando arquit
 
 ## ✨ Características
 
-- **Procesamiento de Documentos PDF**: Extracción de texto, OCR con Tesseract para documentos escaneados
+- **Procesamiento de Documentos PDF**: Extracción de texto y OCR con herramientas internas para documentos escaneados
 - **Embeddings Semánticos**: Generación de embeddings usando Gemini (`gemini-embedding-001`)
 - **Búsqueda por Similitud**: Búsqueda vectorial usando pgvector en PostgreSQL
 - **Generación de Respuestas**: LLM gestionado con Gemini (`gemini-2.5-flash`)

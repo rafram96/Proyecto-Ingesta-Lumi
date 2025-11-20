@@ -418,7 +418,6 @@ async def upload_pdf(
                 titulo_documento=file.filename,
                 tipo_mime=file.content_type or "application/pdf",
                 url="",
-                profesor_id=None,
                 fecha_subida=datetime.utcnow(),
             )
             db.add(documento)

@@ -8,12 +8,10 @@ ENV PYTHONUNBUFFERED=1
 
 WORKDIR /app
 
-# Dependencias del sistema (incluye tesseract)
+# Dependencias del sistema
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     libpq-dev \
-    tesseract-ocr \
-    tesseract-ocr-spa \
     poppler-utils \
     && rm -rf /var/lib/apt/lists/*
 
@@ -26,7 +24,7 @@ RUN pip install --no-cache-dir --upgrade pip setuptools wheel && \
     pip install --no-cache-dir -r requirements.txt
 
 # Verifica instalación
-RUN python -c "import asyncpg; import langchain; import pytesseract; print('✅ Deps OK')"
+RUN python -c "import asyncpg; import langchain; print('✅ Deps OK')"
 
 COPY . .
 
@@ -41,11 +39,9 @@ ENV PYTHONPATH=/app
 
 WORKDIR /app
 
-# Runtime deps (incluye tesseract)
+# Runtime deps
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libpq5 \
-    tesseract-ocr \
-    tesseract-ocr-spa \
     poppler-utils \
     && rm -rf /var/lib/apt/lists/*
 

@@ -71,6 +71,15 @@ class DBTablePreview(BaseModel):
     data: List[dict]
 
 
+class SchemaComplianceResponse(BaseModel):
+    status: str
+    schema: str
+    table: str
+    column_profesor_id_present: bool
+    compliance: bool
+    detail: Optional[str] = None
+
+
 class UserStudentLink(BaseModel):
     schema: str
     usuario: Dict[str, Any]
@@ -270,6 +279,36 @@ async def db_table_preview(
         raise HTTPException(status_code=500, detail=f"No se pudo consultar la tabla: {exc}")
 
     return preview
+
+
+@router.get("/health/db/document-schema", response_model=SchemaComplianceResponse)
+async def db_document_schema_check():
+    def _check_schema():
+        target_schema = _resolve_schema_with_tables([
+            "documentotexto"
+        ], preferred=DEFAULT_DB_SCHEMA)
+        insp = inspect(engine)
+        columns = [col["name"] for col in insp.get_columns("documentotexto", schema=target_schema)]
+        column_present = "profesor_id" in columns
+        return SchemaComplianceResponse(
+            status="ok",
+            schema=target_schema,
+            table="documentotexto",
+            column_profesor_id_present=column_present,
+            compliance=not column_present,
+            detail=(
+                "La columna 'profesor_id' aún existe en documentotexto"
+                if column_present
+                else "El esquema está actualizado y no depende de profesor_id"
+            ),
+        )
+
+    try:
+        return await asyncio.to_thread(_check_schema)
+    except ValueError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Verificación de esquema falló: {exc}")
 
 
 @router.get("/health/db/student-lookup", response_model=UserStudentLink)

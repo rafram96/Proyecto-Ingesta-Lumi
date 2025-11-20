@@ -16,8 +16,6 @@ class Settings(BaseSettings):
     # Gemini (Google Generative AI) API key (opcional; la app la comprobará)
     GEMINI_API_KEY: Optional[str] = None
 
-    # Tesseract
-    TESSERACT_LANG: str = "spa"
 
     class Config:
         env_file = ".env.local"
