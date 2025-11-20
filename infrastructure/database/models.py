@@ -31,7 +31,8 @@ from datetime import datetime
 from typing import Optional, List
 import enum
 
-DEFAULT_DB_SCHEMA = os.getenv("DB_SCHEMA_DEFAULT")
+DEFAULT_DB_SCHEMA_RAW = os.getenv("DB_SCHEMA_DEFAULT")
+DEFAULT_DB_SCHEMA = DEFAULT_DB_SCHEMA_RAW.strip() if DEFAULT_DB_SCHEMA_RAW else None
 metadata = MetaData(schema=DEFAULT_DB_SCHEMA) if DEFAULT_DB_SCHEMA else MetaData()
 Base = declarative_base(metadata=metadata)
 
