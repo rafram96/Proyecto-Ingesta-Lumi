@@ -169,7 +169,11 @@ class Chunk(Base):
     indice_en_documento: Mapped[Optional[int]] = mapped_column(Integer)
 
     documento: Mapped["Documento"] = relationship("Documento", back_populates="chunks")
-    chat_mensajes: Mapped[List["ChatMensaje"]] = relationship("ChatMensaje", secondary="chat_mensaje_referencias_rag", back_populates="referencias_chunks")
+    chat_mensajes: Mapped[List["ChatMensaje"]] = relationship(
+        "ChatMensaje",
+        secondary=chat_mensaje_referencias_rag,
+        back_populates="referencias_chunks",
+    )
     metadata_section: Mapped[Optional["ChunkSection"]] = relationship(
         "ChunkSection",
         back_populates="chunk",
@@ -276,7 +280,11 @@ class ChatMensaje(Base):
     score_promedio_referencas: Mapped[Optional[float]] = mapped_column(Float, default=0.0)
 
     conversacion: Mapped["Conversacion"] = relationship("Conversacion", back_populates="mensajes")
-    referencias_chunks: Mapped[List["Chunk"]] = relationship("Chunk", secondary=chat_mensaje_referencias_rag, back_populates="chat_mensajes")
+    referencias_chunks: Mapped[List["Chunk"]] = relationship(
+        "Chunk",
+        secondary=chat_mensaje_referencias_rag,
+        back_populates="chat_mensajes",
+    )
 
 
 # --- Modelos de Cosméticos y Compra ---
