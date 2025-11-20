@@ -204,7 +204,6 @@ docker compose down
    ```bash
    docker logs <container_name> --tail 100
    ```
-
 2. Verificar conectividad a servicios remotos:
    ```bash
    # Desde el contenedor
@@ -213,7 +212,7 @@ docker compose down
    docker exec <container_name> nc -zv 213.199.42.57 6379
    ```
 
-### Verificar healthchecks:
+### Verificar healthchecks
    ```bash
    docker compose ps
    ```
@@ -242,9 +241,19 @@ docker compose down
 **Síntomas**: `TypeError: ForwardRef._evaluate() missing 1 required...`
 
 **Solución**: Todas las dependencias deben usar Pydantic 2.x:
-- LangChain >= 0.3.13
-- FastAPI >= 0.115.0
-- SQLAlchemy >= 2.0.36
+   - LangChain >= 0.3.13
+   - FastAPI >= 0.115.0
+   - SQLAlchemy >= 2.0.36
+
+### Corrección de la columna `embedding` en `chunktexto`
+
+- **Causa**: Cuando la columna `embedding` tenía un tipo distinto a `vector`, las migraciones anteriores intentaban castear los valores y fallaban con `CannotCoerce`.
+- **Solución**: El endpoint `/health/db/chunk-embedding/fix` añade una columna temporal `embedding_temp` de tipo `vector(768)`, elimina la antigua y renombra la nueva para dejar el esquema consistente.
+- **Uso**:
+```
+curl -X POST http://localhost:7001/health/db/chunk-embedding/fix -H 'accept: application/json'
+```
+  Ejecuta esta llamada después de detectar `CannotCoerce` para reconstruir el campo `embedding` sin tocar otras tablas.
 
 ## 📝 Notas Importantes
 

@@ -371,12 +371,6 @@ async def fix_chunk_embedding():
             )
             connection.execute(
                 text(
-                    f'UPDATE "{target_schema}"."chunktexto" '
-                    f'SET "{temp_column}" = "{column}"::vector'
-                )
-            )
-            connection.execute(
-                text(
                     f'ALTER TABLE "{target_schema}"."chunktexto" '
                     f'DROP COLUMN "{column}"'
                 )
