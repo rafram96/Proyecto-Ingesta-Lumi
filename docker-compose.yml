@@ -22,11 +22,6 @@ services:
       # Redis (VPS Remoto - UTEC)
       REDIS_HOST: ${REDIS_HOST:-213.199.42.57}
       REDIS_PORT: ${REDIS_PORT:-6379}
-      # Servicios locales
-      OLLAMA_URL: http://ollama:11434
-    depends_on:
-      ollama:
-        condition: service_healthy
 
   # Servicio del Worker de Celery
   worker:
@@ -47,38 +42,6 @@ services:
       # Redis (VPS Remoto - UTEC)
       REDIS_HOST: ${REDIS_HOST:-213.199.42.57}
       REDIS_PORT: ${REDIS_PORT:-6379}
-      # Servicios locales
-      OLLAMA_URL: http://ollama:11434
-    depends_on:
-      ollama:
-        condition: service_healthy
-
-  # Servicio de Ollama
-  ollama:
-    image: ollama/ollama:latest
-    ports:
-      - "11434:11434"
-    volumes:
-      - ollama_data:/root/.ollama
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:11434/api/tags"]
-      interval: 30s
-      timeout: 10s
-      retries: 5
-      start_period: 60s
-    entrypoint: ["/bin/bash", "-c"]
-    command:
-      - |
-        set -e
-        ollama serve &
-        until curl -f http://localhost:11434/api/tags >/dev/null 2>&1; do
-          sleep 2
-        done
-        ollama pull llama3.2:latest
-        ollama pull nomic-embed-text
-        wait
-
-
 
 volumes:
-  ollama_data:
+  # volumenes generales (si se necesitan más adelante)

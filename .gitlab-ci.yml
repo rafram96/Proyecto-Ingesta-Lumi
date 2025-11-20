@@ -9,7 +9,6 @@ variables:
   WORKER_IMAGE: "$CI_REGISTRY_IMAGE/worker:latest"
   API_CONTAINER_NAME: "grupo3-rag-api"
   WORKER_CONTAINER_NAME: "grupo3-rag-worker"
-  OLLAMA_CONTAINER_NAME: "grupo3-rag-ollama"
 
 cache:
   key: "$CI_COMMIT_REF_SLUG-python"
@@ -93,13 +92,11 @@ deploy:
     # DEBUG COMPLETO: Verificar todas las fuentes de variables
     - echo "=== [DEBUG] Variables del runner CI ==="
     - env | grep GEMINI || echo "⚠️ GEMINI_API_KEY no está disponible en el runner"
-    - env | grep OLLAMA_URL || echo "⚠️ OLLAMA_URL no está disponible en el runner"
     - env | grep RAG_LLM_MODEL || echo "⚠️ RAG_LLM_MODEL no está disponible en el runner"
     
     - echo "=== [DEBUG] Verificando .env.local ==="
     - if [ -f .env.local ]; then
         echo "📁 .env.local existe:";
-        grep OLLAMA_URL .env.local || echo "⚠️ OLLAMA_URL no encontrado en .env.local";
         grep RAG_LLM_MODEL .env.local || echo "⚠️ RAG_LLM_MODEL no encontrado en .env.local";
         grep GEMINI .env.local || echo "⚠️ GEMINI_API_KEY no encontrado en .env.local";
       else
@@ -107,15 +104,8 @@ deploy:
       fi
     
     # DEBUG: Verificar servicios auxiliares
-    - echo "=== [DEBUG] Buscando contenedores Ollama ==="
-    - docker ps -a | grep ollama || echo "⚠️ No hay contenedores Ollama"
-    
     - echo "=== Creando red Docker si no existe ==="
     - docker network create rag_network || echo "Red rag_network ya existe"
-    
-    # CONEXIÓN DE SERVICIOS AUXILIARES A LA RED
-    - echo "=== [FIX] Conectando servicios auxiliares a rag_network ==="
-    - docker network connect rag_network $OLLAMA_CONTAINER_NAME 2>/dev/null || echo "Ollama ya está en red o no existe"
     
     - echo "=== [DEBUG] Contenedores en rag_network ==="
     - docker network inspect rag_network --format '{{range .Containers}}{{.Name}} {{end}}' || echo "Error inspeccionando red"
@@ -129,9 +119,9 @@ deploy:
     
     # ESTRATEGIA HÍBRIDA: Variables CI + .env.local como respaldo
     - echo "=== Desplegando API (estrategia híbrida variables) ==="
-    - if [ -n "$GEMINI_API_KEY" ] && [ -n "$OLLAMA_URL" ] && [ -n "$RAG_LLM_MODEL" ]; then
+    - if [ -n "$GEMINI_API_KEY" ] && [ -n "$RAG_LLM_MODEL" ]; then
         echo "✅ Usando variables CI directamente";
-        docker run -d --name $API_CONTAINER_NAME --network rag_network -p 7001:7001 -e GEMINI_API_KEY="$GEMINI_API_KEY" -e OLLAMA_URL="$OLLAMA_URL" -e RAG_LLM_MODEL="$RAG_LLM_MODEL" --restart unless-stopped $API_IMAGE;
+        docker run -d --name $API_CONTAINER_NAME --network rag_network -p 7001:7001 -e GEMINI_API_KEY="$GEMINI_API_KEY" -e RAG_LLM_MODEL="$RAG_LLM_MODEL" --restart unless-stopped $API_IMAGE;
       elif [ -f .env.local ]; then
         echo "⚠️ Usando .env.local (variables CI incompletas)";
         docker run -d --name $API_CONTAINER_NAME --network rag_network -p 7001:7001 --env-file .env.local --restart unless-stopped $API_IMAGE;
@@ -143,16 +133,12 @@ deploy:
     # VERIFICACIÓN COMPLETA DEL CONTENEDOR
     - echo "=== [DEBUG] Verificando variables dentro del contenedor API ==="
     - docker exec $API_CONTAINER_NAME env | grep GEMINI || echo "❌ GEMINI_API_KEY no llegó al contenedor"
-    - docker exec $API_CONTAINER_NAME env | grep OLLAMA_URL || echo "❌ OLLAMA_URL no llegó al contenedor"
     - docker exec $API_CONTAINER_NAME env | grep RAG_LLM_MODEL || echo "❌ RAG_LLM_MODEL no llegó al contenedor"
-    
-    - echo "=== [DEBUG] Probando DNS desde API ==="
-    - docker exec $API_CONTAINER_NAME getent hosts grupo3-rag-ollama || echo "❌ No puede resolver grupo3-rag-ollama"
     
     # DESPLIEGUE DEL WORKER CON LA MISMA ESTRATEGIA
     - echo "=== Desplegando Worker ==="
-    - if [ -n "$GEMINI_API_KEY" ] && [ -n "$OLLAMA_URL" ] && [ -n "$RAG_LLM_MODEL" ]; then
-        docker run -d --name $WORKER_CONTAINER_NAME --network rag_network -e GEMINI_API_KEY="$GEMINI_API_KEY" -e OLLAMA_URL="$OLLAMA_URL" -e RAG_LLM_MODEL="$RAG_LLM_MODEL" --restart unless-stopped $WORKER_IMAGE;
+    - if [ -n "$GEMINI_API_KEY" ] && [ -n "$RAG_LLM_MODEL" ]; then
+        docker run -d --name $WORKER_CONTAINER_NAME --network rag_network -e GEMINI_API_KEY="$GEMINI_API_KEY" -e RAG_LLM_MODEL="$RAG_LLM_MODEL" --restart unless-stopped $WORKER_IMAGE;
       elif [ -f .env.local ]; then
         docker run -d --name $WORKER_CONTAINER_NAME --network rag_network --env-file .env.local --restart unless-stopped $WORKER_IMAGE;
       else
@@ -227,8 +213,6 @@ verify:
         docker logs $WORKER_CONTAINER_NAME --tail 100 2>&1 || echo "No se pudieron obtener logs del Worker."
         exit 1
       fi
-    - 'docker ps --filter "name=^/${OLLAMA_CONTAINER_NAME}$" --filter "status=running" || (echo "❌ ERROR: Ollama no está corriendo" && exit 1)'
-
     - 'echo "✅ Verificación completada. Todos los servicios principales están corriendo."'
   rules:
     - if: $CI_COMMIT_BRANCH == "main"

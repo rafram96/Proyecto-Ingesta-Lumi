@@ -1,6 +1,6 @@
 # Sistema RAG (Retrieval-Augmented Generation) - Grupo 3
 
-Sistema de procesamiento de documentos y generación de respuestas usando arquitectura hexagonal, LangChain, Ollama y PostgreSQL con pgvector.
+Sistema de procesamiento de documentos y generación de respuestas usando arquitectura hexagonal, LangChain, Google Gemini y PostgreSQL con pgvector.
 
 ## 📋 Tabla de Contenidos
 
@@ -16,9 +16,9 @@ Sistema de procesamiento de documentos y generación de respuestas usando arquit
 ## ✨ Características
 
 - **Procesamiento de Documentos PDF**: Extracción de texto, OCR con Tesseract para documentos escaneados
-- **Embeddings Semánticos**: Generación de embeddings usando Ollama (modelo nomic-embed-text)
+- **Embeddings Semánticos**: Generación de embeddings usando Gemini (`gemini-embedding-001`)
 - **Búsqueda por Similitud**: Búsqueda vectorial usando pgvector en PostgreSQL
-- **Generación de Respuestas**: LLM local usando Ollama (modelo llama3.2)
+- **Generación de Respuestas**: LLM gestionado con Gemini (`gemini-2.5-flash`)
 - **Procesamiento Asíncrono**: Celery workers para procesamiento en segundo plano
 - **API REST**: FastAPI con endpoints para carga de documentos y consultas
 
@@ -41,7 +41,7 @@ rag-system/
 │   └── output/                    # Adaptadores de salida
 │       ├── database/              # Repositorios (PostgreSQL)
 │       ├── embedding/             # Servicios de embeddings
-│       ├── llm/                   # Servicios LLM (Ollama)
+│       ├── llm/                   # Servicios LLM (Gemini)
 │
 └── infrastructure/                # Configuración e infraestructura
     ├── api/                       # Configuración FastAPI
@@ -59,9 +59,9 @@ rag-system/
 - **Celery 5.4.0**: Cola de tareas asíncrona
 
 ### LLM y Embeddings
-- **Ollama**: Servidor LLM local
-  - `llama3.2:latest`: Modelo de generación de texto
-  - `nomic-embed-text`: Modelo de embeddings (768 dimensiones)
+- **Google Gemini**
+   - `gemini-2.5-flash`: Modelo de generación de texto
+   - `gemini-embedding-001`: Modelo de embeddings (768 dimensiones)
 - **LangChain 0.3.13**: Framework de orquestación LLM
 
 ### Base de Datos
@@ -102,10 +102,6 @@ Host: 213.199.42.57:6379
 ```bash
 # API FastAPI
 Puerto: 7001
-
-# Ollama
-Puerto: 11434
-Modelos: llama3.2:latest, nomic-embed-text
 ```
 
 ## 🚀 Despliegue
@@ -146,11 +142,8 @@ El mismo archivo `docker-compose.yml` se usa para ambos entornos, controlado por
 
 El archivo `docker-compose.yml` incluye healthchecks para cada servicio:
 
-- **Ollama**: Verifica `/api/tags` endpoint
 - **API**: Verifica `/health` endpoint (90s de start_period)
 - **Worker**: Verifica comando `celery inspect ping` (90s de start_period)
-
-Los servicios API y Worker esperan a que Ollama esté saludable antes de iniciar (`depends_on` con `service_healthy`).
 
 ## 💻 Desarrollo Local
 
@@ -220,11 +213,6 @@ docker compose down
    docker exec <container_name> nc -zv 213.199.42.57 6379
    ```
 
-3. Verificar que Ollama está listo:
-   ```bash
-   docker logs rag_ollama_group3 | grep "ready"
-   ```
-
 ### Verificar healthchecks:
    ```bash
    docker compose ps
@@ -232,7 +220,7 @@ docker compose down
 
 ### Health check de API falla en el pipeline
 
-**Causa**: Los servicios necesitan tiempo para inicializar (especialmente Ollama al descargar modelos)
+**Causa**: Los servicios necesitan tiempo para inicializar mientras esperan conexión a la base de datos o Redis
 
 **Solución**: El pipeline ahora espera 90 segundos antes de verificar health checks y hace 10 intentos con intervalos de 10 segundos.
 
@@ -258,20 +246,6 @@ docker compose down
 - FastAPI >= 0.115.0
 - SQLAlchemy >= 2.0.36
 
-### Ollama no descarga modelos
-
-**Síntomas**: Error al ejecutar `ollama pull` en startup script
-
-**Solución**: El healthcheck de Ollama ahora espera 60s antes de verificar. El entrypoint script:
-```bash
-ollama serve &
-# Espera hasta que el servidor esté listo
-until curl -f http://localhost:11434/api/tags; do sleep 2; done
-# Descarga modelos
-ollama pull llama3.2:latest
-ollama pull nomic-embed-text
-```
-
 ## 📝 Notas Importantes
 
 ### Optimizaciones de CI/CD
@@ -296,7 +270,6 @@ Este proyecto está diseñado para desplegar sin acceso SSH directo al VPS. Todo
 
 - [FastAPI Documentation](https://fastapi.tiangolo.com/)
 - [LangChain Documentation](https://python.langchain.com/)
-- [Ollama Documentation](https://ollama.ai/docs)
 - [pgvector Documentation](https://github.com/pgvector/pgvector)
 - [Hexagonal Architecture](https://alistair.cockburn.us/hexagonal-architecture/)
 

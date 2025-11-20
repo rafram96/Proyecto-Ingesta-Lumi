@@ -126,7 +126,7 @@ class Aula(Base):
 # --- Modelos de Documentos y Chunks ---
 
 class Documento(Base):
-    __tablename__ = "documento_texto"
+    __tablename__ = "documentotexto"
 
     documento_id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True) # Cambiado a BigInt por consistencia
     titulo_documento: Mapped[str] = mapped_column(String(120), nullable=False)
@@ -147,23 +147,23 @@ chat_mensaje_referencias_rag = Table(
     Column(
         "mensaje_id",
         BigInteger,
-        ForeignKey("chat_mensaje.mensaje_id", ondelete="CASCADE"),
+        ForeignKey("chatmensaje.mensaje_id", ondelete="CASCADE"),
         primary_key=True,
     ),
     Column(
         "chunk_id",
         BigInteger,
-        ForeignKey("chunk_texto.chunk_id", ondelete="CASCADE"),
+        ForeignKey("chunktexto.chunk_id", ondelete="CASCADE"),
         primary_key=True,
     ),
 )
 
 
 class Chunk(Base):
-    __tablename__ = "chunk_texto"
+    __tablename__ = "chunktexto"
 
     chunk_id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
-    documento_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("documento_texto.documento_id"), nullable=False)
+    documento_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("documentotexto.documento_id"), nullable=False)
     texto_contenido: Mapped[str] = mapped_column(Text, nullable=False)
     embedding: Mapped[Optional[List[float]]] = mapped_column(Vector(768), nullable=True)
     pagina_origen: Mapped[Optional[int]] = mapped_column(Integer)
@@ -184,11 +184,11 @@ class Chunk(Base):
 
 
 class ChunkSection(Base):
-    __tablename__ = "chunk_texto_section"
+    __tablename__ = "chunktexto_section"
 
     chunk_id: Mapped[int] = mapped_column(
         BigInteger,
-        ForeignKey("chunk_texto.chunk_id", ondelete="CASCADE"),
+        ForeignKey("chunktexto.chunk_id", ondelete="CASCADE"),
         primary_key=True,
     )
     section_label: Mapped[str] = mapped_column(String(255), nullable=False, default="General")
@@ -204,7 +204,7 @@ class Quiz(Base):
     evaluacion_id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
     profesor_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("profesor.profesor_id"), nullable=False)
     titulo: Mapped[str] = mapped_column(String(120), nullable=False)
-    documento_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("documento_texto.documento_id"), nullable=False)
+    documento_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("documentotexto.documento_id"), nullable=False)
     aula_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("aula.aula_id"), nullable=False)
     fecha_creacion: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), default=datetime.utcnow)
     fecha_publicacion: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
@@ -235,7 +235,7 @@ class Pregunta(Base):
 
 
 class RespuestaEstudiante(Base):
-    __tablename__ = "respuesta_estudiante"
+    __tablename__ = "respuestaestudiante"
 
     respuesta_id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
     pregunta_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("pregunta.pregunta_id"), nullable=False)
@@ -267,7 +267,7 @@ class Conversacion(Base):
 
 
 class ChatMensaje(Base):
-    __tablename__ = "chat_mensaje"
+    __tablename__ = "chatmensaje"
 
     mensaje_id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
     conversacion_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("conversacion.conversacion_id"), nullable=False)
