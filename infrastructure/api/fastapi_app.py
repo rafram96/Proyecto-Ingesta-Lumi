@@ -80,6 +80,14 @@ class SchemaComplianceResponse(BaseModel):
     detail: Optional[str] = None
 
 
+class EmbeddingFixResponse(BaseModel):
+    status: str
+    schema: str
+    table: str
+    column: str
+    detail: str
+
+
 class UserStudentLink(BaseModel):
     schema: str
     usuario: Dict[str, Any]
@@ -343,6 +351,42 @@ async def fix_document_schema():
         detail="Profesor_id eliminado exitosamente",
     )
     return response
+
+
+@router.post("/health/db/chunk-embedding/fix", response_model=EmbeddingFixResponse)
+async def fix_chunk_embedding():
+    def _repair_embedding():
+        target_schema = _resolve_schema_with_tables(
+            ["chunktexto"],
+            preferred=DEFAULT_DB_SCHEMA,
+        )
+        column = "embedding"
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    f'ALTER TABLE "{target_schema}"."chunktexto"'
+                    f' ALTER COLUMN "{column}" TYPE vector(768)'
+                    f' USING "{column}"::vector'
+                )
+            )
+        return {
+            "schema": target_schema,
+            "table": "chunktexto",
+            "column": column,
+        }
+
+    try:
+        metadata = await asyncio.to_thread(_repair_embedding)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"No se pudo corregir la columna embedding: {exc}")
+
+    return EmbeddingFixResponse(
+        status="ok",
+        schema=metadata["schema"],
+        table=metadata["table"],
+        column=metadata["column"],
+        detail="La columna embedding ahora usa vector(768)",
+    )
 
 @router.get("/health/db/student-lookup", response_model=UserStudentLink)
 async def db_student_lookup(
