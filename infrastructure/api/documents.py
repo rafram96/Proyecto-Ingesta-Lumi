@@ -53,6 +53,7 @@ class EvalRequest(BaseModel):
     query: str
     top_k: int = 3
     use_llm: bool = False
+    section: Optional[str]
 
 
 class EvalHit(BaseModel):
@@ -724,6 +725,9 @@ async def purge_embeddings(
     return {"chunks_updated": int(updated or 0)}
 
 
+
+
+# EVALUAR
 @router.post("/{doc_id}/evaluate", response_model=EvalResponse)
 async def evaluate_doc(doc_id: str, body: EvalRequest, db: Session = Depends(get_db)):
     try:
