@@ -162,18 +162,18 @@ verify:
   needs: ["deploy"]
   script:
     - 'echo "=== Iniciando verificación post-despliegue ==="'
-    - 'echo "Esperando 90 segundos para que los servicios se inicien..."'
-    - sleep 90
+    - 'echo "Esperando 30 segundos para que los servicios se inicien..."'
+    - sleep 30
 
     # --- Verificación de la API ---
     - 'echo "--- Verificando API ($API_CONTAINER_NAME) ---"'
     - |
       if docker ps --filter "name=^/${API_CONTAINER_NAME}$" --filter "status=running" | grep -q .; then
         echo "✅ Contenedor API está corriendo."
-        echo "Realizando health check a http://localhost:7001/grupo3-rag/health..."
+        echo "Realizando health check a http://213.199.42.57:7001/grupo3-rag/health..."
         HEALTH_CHECK_API="failure"
         for i in {1..10}; do
-          if curl --fail --silent --show-error http://localhost:7001/grupo3-rag/health; then
+          if curl --fail --silent --show-error http://213.199.42.57:7001/grupo3-rag/health; then
             echo "✅ Health check de la API exitoso en el intento $i."
             HEALTH_CHECK_API="success"
             break

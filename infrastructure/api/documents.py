@@ -8,6 +8,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional
 
+import numpy as _np
+
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
@@ -196,6 +198,12 @@ def _sections_for_document(db: Session, documento_id: int) -> List[SectionSummar
     return _sections_from_rows(rows)
 
 
+# -----------------------------
+# Embeddings helpers/config
+# -----------------------------
+EMBEDDING_DIM = int(os.getenv("EMBEDDING_DIM", "768"))
+
+
 async def _embed_texts(texts: List[str]) -> List[List[float]]:
     if not texts:
         return []
@@ -209,6 +217,24 @@ async def _embed_texts(texts: List[str]) -> List[List[float]]:
     except RuntimeError as exc:
         logger.error("Fallo generando embeddings: %s", exc)
         raise HTTPException(status_code=502, detail=str(exc))
+
+
+def _normalize_vector(vec: List[float]) -> List[float]:
+    arr = _np.array(vec, dtype=float)
+    norm = _np.linalg.norm(arr)
+    if norm == 0 or _np.isnan(norm):
+        raise RuntimeError("Embedding con norma inválida")
+    arr = arr / norm
+    return arr.tolist()
+
+
+def _validate_embedding_shape(vec: List[float], expected: int = EMBEDDING_DIM) -> None:
+    if vec is None:
+        raise RuntimeError("Embedding es None")
+    if not isinstance(vec, (list, tuple, _np.ndarray)):
+        raise RuntimeError(f"Embedding tiene tipo inválido: {type(vec)}")
+    if len(vec) != expected:
+        raise RuntimeError(f"Dimensión inesperada en embedding: {len(vec)} (esperada={expected})")
 
 
 def _run_embedding_batches(texts: List[str], api_key: str, model_name: str = "gemini-embedding-001") -> List[List[float]]:
@@ -226,7 +252,10 @@ def _run_embedding_batches(texts: List[str], api_key: str, model_name: str = "ge
     try:
         from google.genai import types as genai_types  # type: ignore
 
-        embed_cfg = genai_types.EmbedContentConfig(task_type="SEMANTIC_SIMILARITY", output_dimensionality=768)
+        embed_cfg = genai_types.EmbedContentConfig(
+            task_type="SEMANTIC_SIMILARITY",
+            output_dimensionality=EMBEDDING_DIM,
+        )
     except Exception:
         embed_cfg = None
 
@@ -249,6 +278,10 @@ def _run_embedding_batches(texts: List[str], api_key: str, model_name: str = "ge
     for start in range(0, len(texts), batch_size):
         batch = texts[start : start + batch_size]
         last_error = None
+
+        if not all(isinstance(text, str) for text in batch):
+            raise RuntimeError("Batch contiene elementos no string")
+
         if hasattr(client, "models") and hasattr(client.models, "embed_content"):
             try:
                 kwargs = {"model": model_name, "contents": batch}
@@ -270,7 +303,9 @@ def _run_embedding_batches(texts: List[str], api_key: str, model_name: str = "ge
                         )
                     if values is None:
                         raise RuntimeError("Objeto embedding sin valores")
-                    results.append(list(values))
+                    _validate_embedding_shape(values, EMBEDDING_DIM)
+                    normalized = _normalize_vector(values)
+                    results.append(list(normalized))
                 continue
             except Exception as exc:  # pragma: no cover
                 last_error = exc
@@ -293,7 +328,9 @@ def _run_embedding_batches(texts: List[str], api_key: str, model_name: str = "ge
             vector = _extract_single_embedding(resp2)
             if not vector:
                 raise RuntimeError(f"Gemini no devolvió embedding (fallback). Resp: {resp2!r}")
-            results.append(list(vector))
+            _validate_embedding_shape(vector, EMBEDDING_DIM)
+            normalized = _normalize_vector(vector)
+            results.append(list(normalized))
 
     if not results:
         raise RuntimeError("Gemini devolvió 0 embeddings en todo el proceso")
@@ -350,10 +387,24 @@ async def _compute_embeddings_for_document(documento: models.Documento, db: Sess
         if not embeddings or len(embeddings) != len(pending_chunks):
             raise HTTPException(status_code=500, detail="Gemini devolvió una cantidad inconsistente de embeddings")
 
-    for chunk, vector in zip(pending_chunks, embeddings):
-        chunk.embedding = vector
+    try:
+        for chunk, vector in zip(pending_chunks, embeddings):
+            _validate_embedding_shape(vector, EMBEDDING_DIM)
+            chunk.embedding = list(vector)
 
-    db.commit()
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        tb = traceback.format_exc()
+        logger.error("Fallo guardando embeddings doc_id=%s: %s", documento.documento_id, tb)
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "message": "Error guardando embeddings",
+                "error": str(exc),
+                "traceback": tb,
+            },
+        )
     return {
         "doc_id": str(documento.documento_id),
         "status": "Embeddings computed successfully.",
@@ -697,11 +748,6 @@ async def evaluate_doc(doc_id: str, body: EvalRequest, db: Session = Depends(get
                 status_code=404,
                 detail="No hay chunks con embeddings para la sección solicitada (verifique /sections)",
             )
-
-        try:
-            import numpy as _np
-        except ImportError as exc:
-            raise HTTPException(status_code=503, detail=f"numpy no está instalado: {exc}")
 
         query_vector_list = await _embed_texts([body.query])
         if not query_vector_list:
