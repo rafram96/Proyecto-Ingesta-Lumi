@@ -214,6 +214,15 @@ verify:
         exit 1
       fi
     - 'echo "✅ Verificación completada. Todos los servicios principales están corriendo."'
+    - 'echo "=== Verificando endpoint de embeddings para doc_id=5 ==="'
+    - |
+      RESPONSE=$(curl -s -o /tmp/embeddings-output.json -w "%{http_code}" http://213.199.42.57:7001/grupo3-rag/documents/5/embeddings/compute)
+      echo "HTTP status: $RESPONSE"
+      cat /tmp/embeddings-output.json
+      if [ "$RESPONSE" -ge 400 ]; then
+        echo "❌ ERROR: compute_embeddings devolvió $RESPONSE"
+        exit 1
+      fi
   rules:
     - if: $CI_COMMIT_BRANCH == "main"
       when: on_success
