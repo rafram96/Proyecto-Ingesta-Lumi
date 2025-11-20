@@ -211,7 +211,10 @@ async def _embed_texts(texts: List[str]) -> List[List[float]]:
 
 
 def _run_embedding_batches(texts: List[str], api_key: str, model_name: str = "gemini-embedding-001") -> List[List[float]]:
-    from google import genai  # type: ignore
+    try:
+        from google import genai  # type: ignore
+    except ImportError as exc:  # pragma: no cover
+        raise RuntimeError("google.genai no está instalado; instala 'google-genai' o configura el SDK") from exc
 
     try:
         client = genai.Client(api_key=api_key)
@@ -303,6 +306,7 @@ async def _compute_embeddings_for_document(documento: models.Documento, db: Sess
         .order_by(models.Chunk.indice_en_documento)
         .all()
     )
+    logger.debug("doc_id=%s pending_chunks=%s", documento.documento_id, len(pending_chunks))
     if not pending_chunks:
         return {
             "doc_id": str(documento.documento_id),
@@ -317,6 +321,11 @@ async def _compute_embeddings_for_document(documento: models.Documento, db: Sess
     )
     texts = [chunk.texto_contenido for chunk in pending_chunks]
     embeddings = await _embed_texts(texts)
+    logger.debug(
+        "Gemini embeddings length=%s pending_chunks=%s",
+        len(embeddings),
+        len(pending_chunks),
+    )
     if len(embeddings) != len(pending_chunks):
         logger.error(
             "Gemini devolvió %s embeddings para %s chunks (doc_id=%s)",
