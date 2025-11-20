@@ -588,7 +588,23 @@ async def delete_document(doc_id: str, db: Session = Depends(get_db)):
 @router.post("/{doc_id}/embeddings/compute")
 async def compute_embeddings(doc_id: str, db: Session = Depends(get_db)):
     documento = _get_document_or_404(db, doc_id)
-    return await _compute_embeddings_for_document(documento, db)
+    logger.debug("Embeddings compute requested doc_id=%s", documento.documento_id)
+    try:
+        response = await _compute_embeddings_for_document(documento, db)
+        logger.debug(
+            "Embeddings compute completed doc_id=%s chunks_processed=%s",
+            documento.documento_id,
+            response.get("chunks_processed"),
+        )
+        return response
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Error inesperado en embeddings compute doc_id=%s", documento.documento_id)
+        raise HTTPException(
+            status_code=500,
+            detail=f"Error inesperado generando embeddings para doc_id={doc_id}",
+        )
 
 
 @router.post("/embeddings/purge")
