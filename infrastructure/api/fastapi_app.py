@@ -311,6 +311,39 @@ async def db_document_schema_check():
         raise HTTPException(status_code=500, detail=f"Verificación de esquema falló: {exc}")
 
 
+@router.post("/health/db/document-schema/fix", response_model=SchemaComplianceResponse)
+async def fix_document_schema():
+    def _repair():
+        target_schema = _resolve_schema_with_tables(
+            ["documentotexto"],
+            preferred=DEFAULT_DB_SCHEMA,
+        )
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    f'ALTER TABLE "{target_schema}"."documentotexto" DROP COLUMN IF EXISTS profesor_id'
+                )
+            )
+        return {
+            "schema": target_schema,
+            "table": "documentotexto",
+        }
+
+    try:
+        metadata = await asyncio.to_thread(_repair)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"No se pudo actualizar el esquema: {exc}")
+
+    response = SchemaComplianceResponse(
+        status="ok",
+        schema=metadata["schema"],
+        table=metadata["table"],
+        column_profesor_id_present=False,
+        compliance=True,
+        detail="Profesor_id eliminado exitosamente",
+    )
+    return response
+
 @router.get("/health/db/student-lookup", response_model=UserStudentLink)
 async def db_student_lookup(
     usuario_id: Optional[int] = Query(
