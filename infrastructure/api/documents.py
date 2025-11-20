@@ -642,6 +642,7 @@ async def compute_embeddings(doc_id: str, db: Session = Depends(get_db)):
             status_code=500,
             detail={
                 "message": f"Error inesperado generando embeddings para doc_id={doc_id}",
+                "error": str(exc),
                 "pending_chunks": len(pending_chunks),
                 "pending_sample": pending_ids,
                 "traceback": tb,
