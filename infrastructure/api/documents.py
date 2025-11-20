@@ -226,7 +226,7 @@ def _run_embedding_batches(texts: List[str], api_key: str, model_name: str = "ge
     try:
         from google.genai import types as genai_types  # type: ignore
 
-        embed_cfg = genai_types.EmbedContentConfig(task_type="SEMANTIC_SIMILARITY")
+        embed_cfg = genai_types.EmbedContentConfig(task_type="SEMANTIC_SIMILARITY", output_dimensionality=768)
     except Exception:
         embed_cfg = None
 
