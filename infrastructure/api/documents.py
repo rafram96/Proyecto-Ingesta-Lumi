@@ -564,6 +564,27 @@ async def list_sections(doc_id: str, db: Session = Depends(get_db)):
     return {"doc_id": str(documento.documento_id), "sections": sections_payload}
 
 
+@router.delete("/{doc_id}")
+async def delete_document(doc_id: str, db: Session = Depends(get_db)):
+    documento = _get_document_or_404(db, doc_id)
+
+    try:
+        quiz_query = db.query(models.Quiz).filter(models.Quiz.documento_id == documento.documento_id)
+        quiz_ids = [quiz.evaluacion_id for quiz in quiz_query.all()]
+        if quiz_ids:
+            db.query(models.Pregunta).filter(models.Pregunta.quiz_id.in_(quiz_ids)).delete(synchronize_session=False)
+            db.query(models.Quiz).filter(models.Quiz.evaluacion_id.in_(quiz_ids)).delete(synchronize_session=False)
+
+        _reset_document_contents(documento, db)
+        db.delete(documento)
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        _raise_internal_error(f"Error eliminando documento doc_id={doc_id}", exc)
+
+    return {"doc_id": str(documento.documento_id), "status": "deleted"}
+
+
 @router.post("/{doc_id}/embeddings/compute")
 async def compute_embeddings(doc_id: str, db: Session = Depends(get_db)):
     documento = _get_document_or_404(db, doc_id)

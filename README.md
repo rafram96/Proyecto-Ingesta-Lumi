@@ -255,6 +255,16 @@ curl -X POST http://localhost:7001/health/db/chunk-embedding/fix -H 'accept: app
 ```
   Ejecuta esta llamada después de detectar `CannotCoerce` para reconstruir el campo `embedding` sin tocar otras tablas.
 
+### Eliminación de documentos
+
+- **Endpoint**: `DELETE /grupo3-rag/documents/{doc_id}`
+- **Qué elimina**: remueve el registro en `documentotexto`, todos los `chunks` y `chunk_section`, quizzes y preguntas vinculadas, y borra el PDF + directorio `data/documents/{doc_id}`.
+- **Uso**:
+```
+curl -X DELETE http://localhost:7001/grupo3-rag/documents/123 -H 'accept: application/json'
+```
+- **Cuándo aplicarlo**: útil para limpiar subidas fallidas o reconstruir un documento antes de volver a subirlo; el upload recrea todo el contenido.
+
 ## 📝 Notas Importantes
 
 ### Optimizaciones de CI/CD
