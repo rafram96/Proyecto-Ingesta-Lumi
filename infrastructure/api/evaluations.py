@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 from datetime import datetime
@@ -15,6 +16,7 @@ from infrastructure.database import models
 from infrastructure.database.database import get_db
 
 router = APIRouter(prefix="/grupo3-rag/evaluations", tags=["Evaluations"])
+logger = logging.getLogger("evaluations")
 
 def _parse_doc_id(doc_id: str) -> int:
     try:
@@ -46,6 +48,10 @@ def _fetch_chunk_rows(db: Session, documento_id: int):
         .order_by(models.Chunk.indice_en_documento)
         .all()
     )
+
+
+def _available_sections(rows) -> List[str]:
+    return sorted({(section or "General").strip() or "General" for _, section in rows})
 
 
 class QuestionPayload(BaseModel):
@@ -135,7 +141,8 @@ def _select_chunks(rows, section: Optional[str], topic: Optional[str], top_k: in
     ]
     chosen = normalized
     if section:
-        chosen = [c for c in chosen if c["section"] == section]
+        target = section.strip().lower()
+        chosen = [c for c in chosen if c["section"].lower() == target]
     if topic:
         lowered = topic.lower()
         filtered = [c for c in chosen if lowered in c["text"].lower()]
@@ -193,104 +200,126 @@ def _call_gemini(prompt: str) -> str:
     return str(response)
 
 
+def _raise_internal_error(context: str, exc: Exception) -> None:
+    logger.exception("%s: %s", context, exc)
+    raise HTTPException(status_code=500, detail=f"{context}. Detalle técnico: {exc}")
+
+
 @router.post("/", response_model=EvaluationResponse)
 async def generate_evaluation(payload: EvaluationRequest, db: Session = Depends(get_db)):
     if payload.num_questions <= 0:
         raise HTTPException(status_code=400, detail="num_questions debe ser > 0")
 
-    documento = _get_document_or_404(db, payload.doc_id)
-
-    total_chunks = (
-        db.query(func.count(models.Chunk.chunk_id))
-        .filter(models.Chunk.documento_id == documento.documento_id)
-        .scalar()
-        or 0
-    )
-    if total_chunks == 0:
-        raise HTTPException(status_code=404, detail="Documento sin chunks procesados")
-
-    pending = (
-        db.query(func.count(models.Chunk.chunk_id))
-        .filter(
-            models.Chunk.documento_id == documento.documento_id,
-            models.Chunk.embedding.is_(None),
-        )
-        .scalar()
-        or 0
-    )
-    if pending:
-        raise HTTPException(status_code=409, detail="Embeddings no están listos para este documento")
-
-    rows = _fetch_chunk_rows(db, documento.documento_id)
-
-    profesor = db.query(models.Profesor).filter(models.Profesor.profesor_id == payload.profesor_id).first()
-    if profesor is None:
-        raise HTTPException(status_code=404, detail="Profesor no encontrado")
-
-    aula = db.query(models.Aula).filter(
-        models.Aula.aula_id == payload.aula_id,
-        models.Aula.profesor_id == payload.profesor_id,
-    ).first()
-    if aula is None:
-        raise HTTPException(status_code=403, detail="El aula no pertenece al profesor")
-
-    selected_chunks = _select_chunks(rows, payload.section, payload.topic, payload.top_k_chunks)
-    if not selected_chunks:
-        raise HTTPException(status_code=404, detail="No hay chunks disponibles para la sección/tópico solicitado")
-
-    context_blocks = [chunk.get("text", "") for chunk in selected_chunks]
-    prompt = _build_prompt(context_blocks, payload)
-    llm_output = _call_gemini(prompt)
-
     try:
-        parsed = json.loads(_sanitize_response_text(llm_output))
-    except json.JSONDecodeError:
-        parsed = []
+        documento = _get_document_or_404(db, payload.doc_id)
 
-    if not isinstance(parsed, list):
-        parsed = [parsed]
-
-    questions = [_question_from_dict(item) for item in parsed if isinstance(item, dict)]
-    if len(questions) < payload.num_questions:
-        while len(questions) < payload.num_questions:
-            questions.append(
-                QuestionPayload(
-                    enunciado="Explica con tus palabras la idea principal del bloque leído.",
-                    tipo="abierta",
-                    nivel="Inferencial",
-                )
-            )
-
-    created_questions: List[QuestionPayload] = questions[: payload.num_questions]
-
-    quiz = models.Quiz(
-        profesor_id=payload.profesor_id,
-        titulo=payload.titulo,
-        documento_id=documento.documento_id,
-        aula_id=payload.aula_id,
-        fecha_creacion=datetime.utcnow(),
-        es_oficial=False,
-    )
-    db.add(quiz)
-    db.flush()
-
-    for qp in created_questions:
-        tipo_enum = _map_tipo(qp.tipo)
-        nivel_enum = _map_nivel(qp.nivel)
-        opciones_dict = _options_to_dict(qp.opciones)
-
-        pregunta = models.Pregunta(
-            quiz_id=quiz.evaluacion_id,
-            texto_pregunta=qp.enunciado,
-            tipo_pregunta=tipo_enum,
-            opciones_respuesta=opciones_dict,
-            respuesta_correcta=qp.respuesta_correcta,
-            nivel_comprension=nivel_enum,
-            competencia_evaluada=qp.competencia,
-            desempeno_evaluado=qp.desempeno,
+        total_chunks = (
+            db.query(func.count(models.Chunk.chunk_id))
+            .filter(models.Chunk.documento_id == documento.documento_id)
+            .scalar()
+            or 0
         )
-        db.add(pregunta)
+        if total_chunks == 0:
+            raise HTTPException(status_code=404, detail="Documento sin chunks procesados")
 
-    db.commit()
+        pending = (
+            db.query(func.count(models.Chunk.chunk_id))
+            .filter(
+                models.Chunk.documento_id == documento.documento_id,
+                models.Chunk.embedding.is_(None),
+            )
+            .scalar()
+            or 0
+        )
+        if pending:
+            raise HTTPException(status_code=409, detail="Embeddings no están listos para este documento")
 
-    return EvaluationResponse(evaluacion_id=quiz.evaluacion_id, preguntas=created_questions)
+        rows = _fetch_chunk_rows(db, documento.documento_id)
+
+        profesor = db.query(models.Profesor).filter(models.Profesor.profesor_id == payload.profesor_id).first()
+        if profesor is None:
+            raise HTTPException(status_code=404, detail="Profesor no encontrado")
+
+        aula = db.query(models.Aula).filter(
+            models.Aula.aula_id == payload.aula_id,
+            models.Aula.profesor_id == payload.profesor_id,
+        ).first()
+        if aula is None:
+            raise HTTPException(status_code=403, detail="El aula no pertenece al profesor")
+
+        selected_chunks = _select_chunks(rows, payload.section, payload.topic, payload.top_k_chunks)
+        if not selected_chunks:
+            available_sections = _available_sections(rows)
+            detail = "No hay chunks disponibles para la sección/tópico solicitado"
+            if available_sections:
+                detail += f". Secciones disponibles: {', '.join(available_sections)}"
+            raise HTTPException(status_code=404, detail=detail)
+
+        context_blocks = [chunk.get("text", "") for chunk in selected_chunks]
+        prompt = _build_prompt(context_blocks, payload)
+        llm_output = _call_gemini(prompt)
+
+        try:
+            parsed = json.loads(_sanitize_response_text(llm_output))
+        except json.JSONDecodeError:
+            parsed = []
+
+        if not isinstance(parsed, list):
+            parsed = [parsed]
+
+        questions = [_question_from_dict(item) for item in parsed if isinstance(item, dict)]
+        if len(questions) < payload.num_questions:
+            while len(questions) < payload.num_questions:
+                questions.append(
+                    QuestionPayload(
+                        enunciado="Explica con tus palabras la idea principal del bloque leído.",
+                        tipo="abierta",
+                        nivel="Inferencial",
+                    )
+                )
+
+        created_questions: List[QuestionPayload] = questions[: payload.num_questions]
+
+        quiz = models.Quiz(
+            profesor_id=payload.profesor_id,
+            titulo=payload.titulo,
+            documento_id=documento.documento_id,
+            aula_id=payload.aula_id,
+            fecha_creacion=datetime.utcnow(),
+            es_oficial=False,
+        )
+        db.add(quiz)
+        db.flush()
+
+        for qp in created_questions:
+            tipo_enum = _map_tipo(qp.tipo)
+            nivel_enum = _map_nivel(qp.nivel)
+            opciones_dict = _options_to_dict(qp.opciones)
+
+            pregunta = models.Pregunta(
+                quiz_id=quiz.evaluacion_id,
+                texto_pregunta=qp.enunciado,
+                tipo_pregunta=tipo_enum,
+                opciones_respuesta=opciones_dict,
+                respuesta_correcta=qp.respuesta_correcta,
+                nivel_comprension=nivel_enum,
+                competencia_evaluada=qp.competencia,
+                desempeno_evaluado=qp.desempeno,
+            )
+            db.add(pregunta)
+
+        try:
+            db.commit()
+        except Exception as exc:
+            db.rollback()
+            _raise_internal_error("No se pudo guardar la evaluación generada", exc)
+
+        return EvaluationResponse(evaluacion_id=quiz.evaluacion_id, preguntas=created_questions)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        db.rollback()
+        _raise_internal_error(
+            f"Error inesperado generando evaluación para doc_id={payload.doc_id}",
+            exc,
+        )
