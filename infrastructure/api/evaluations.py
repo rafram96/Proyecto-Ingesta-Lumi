@@ -4,17 +4,30 @@ import json
 import os
 import re
 from datetime import datetime
+from pathlib import Path
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from infrastructure.api.documents import DATA_DIR, _load_index
 from infrastructure.database import models
 from infrastructure.database.database import get_db
 
 router = APIRouter(prefix="/grupo3-rag/evaluations", tags=["Evaluations"])
+
+DATA_DIR = Path("data/documents")
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def _load_index(doc_dir: Path) -> dict:
+    index_path = doc_dir / "index.json"
+    if not index_path.exists():
+        raise FileNotFoundError("Documento sin índice")
+    try:
+        return json.loads(index_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status_code=500, detail=f"Índice corrupto en {index_path}") from exc
 
 
 class QuestionPayload(BaseModel):
