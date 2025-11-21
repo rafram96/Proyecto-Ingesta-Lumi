@@ -42,7 +42,6 @@ class QuestionPayload(BaseModel):
 
 class EvaluationRequest(BaseModel):
     doc_id: str
-    documento_db_id: Optional[int] = None
     profesor_id: int
     aula_id: int
     titulo: str
@@ -196,13 +195,16 @@ async def generate_evaluation(payload: EvaluationRequest, db: Session = Depends(
     if aula is None:
         raise HTTPException(status_code=403, detail="El aula no pertenece al profesor")
 
-    documento_db = None
-    if payload.documento_db_id is not None:
+    documento_db: Optional[models.Documento] = None
+    try:
+        documento_id = int(payload.doc_id)
+    except ValueError:
+        documento_id = None
+
+    if documento_id is not None:
         documento_db = db.query(models.Documento).filter(
-            models.Documento.documento_id == payload.documento_db_id,
+            models.Documento.documento_id == documento_id,
         ).first()
-        if documento_db is None:
-            raise HTTPException(status_code=404, detail="Documento en base de datos no encontrado para el profesor")
 
     selected_chunks = _select_chunks(index, payload.section, payload.topic, payload.top_k_chunks)
     if not selected_chunks:
