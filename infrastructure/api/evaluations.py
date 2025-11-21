@@ -4,11 +4,11 @@ import json
 import os
 import re
 from datetime import datetime
-from pathlib import Path
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from infrastructure.database import models
@@ -16,18 +16,36 @@ from infrastructure.database.database import get_db
 
 router = APIRouter(prefix="/grupo3-rag/evaluations", tags=["Evaluations"])
 
-DATA_DIR = Path("data/documents")
-DATA_DIR.mkdir(parents=True, exist_ok=True)
-
-
-def _load_index(doc_dir: Path) -> dict:
-    index_path = doc_dir / "index.json"
-    if not index_path.exists():
-        raise FileNotFoundError("Documento sin índice")
+def _parse_doc_id(doc_id: str) -> int:
     try:
-        return json.loads(index_path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
-        raise HTTPException(status_code=500, detail=f"Índice corrupto en {index_path}") from exc
+        return int(doc_id)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="doc_id debe ser un entero válido")
+
+
+def _get_document_or_404(db: Session, doc_id: str) -> models.Documento:
+    documento_id = _parse_doc_id(doc_id)
+    documento = (
+        db.query(models.Documento)
+        .filter(models.Documento.documento_id == documento_id)
+        .first()
+    )
+    if documento is None:
+        raise HTTPException(status_code=404, detail="Documento no encontrado")
+    return documento
+
+
+def _fetch_chunk_rows(db: Session, documento_id: int):
+    return (
+        db.query(models.Chunk, models.ChunkSection.section_label)
+        .outerjoin(
+            models.ChunkSection,
+            models.ChunkSection.chunk_id == models.Chunk.chunk_id,
+        )
+        .filter(models.Chunk.documento_id == documento_id)
+        .order_by(models.Chunk.indice_en_documento)
+        .all()
+    )
 
 
 class QuestionPayload(BaseModel):
@@ -106,16 +124,24 @@ def _options_to_dict(options: Optional[List[str]]) -> Optional[dict]:
     return mapped or None
 
 
-def _select_chunks(index: dict, section: Optional[str], topic: Optional[str], top_k: int) -> List[dict]:
-    chosen = index.get("chunks", [])
+def _select_chunks(rows, section: Optional[str], topic: Optional[str], top_k: int) -> List[dict]:
+    normalized = [
+        {
+            "chunk_id": str(chunk.chunk_id),
+            "text": chunk.texto_contenido or "",
+            "section": (section_label or "General").strip() or "General",
+        }
+        for chunk, section_label in rows
+    ]
+    chosen = normalized
     if section:
-        chosen = [c for c in chosen if (c.get("section") or "General") == section]
+        chosen = [c for c in chosen if c["section"] == section]
     if topic:
         lowered = topic.lower()
-        filtered = [c for c in chosen if lowered in c.get("text", "").lower()]
+        filtered = [c for c in chosen if lowered in c["text"].lower()]
         if filtered:
             chosen = filtered
-    return chosen[:max(top_k, 1)]
+    return chosen[: max(top_k, 1)]
 
 
 def _build_prompt(context_blocks: List[str], payload: EvaluationRequest) -> str:
@@ -172,17 +198,30 @@ async def generate_evaluation(payload: EvaluationRequest, db: Session = Depends(
     if payload.num_questions <= 0:
         raise HTTPException(status_code=400, detail="num_questions debe ser > 0")
 
-    doc_dir = DATA_DIR / payload.doc_id
-    if not doc_dir.exists():
-        raise HTTPException(status_code=404, detail="Documento no encontrado")
+    documento = _get_document_or_404(db, payload.doc_id)
 
-    try:
-        index = _load_index(doc_dir)
-    except FileNotFoundError:
-        raise HTTPException(status_code=404, detail="Documento sin índice")
+    total_chunks = (
+        db.query(func.count(models.Chunk.chunk_id))
+        .filter(models.Chunk.documento_id == documento.documento_id)
+        .scalar()
+        or 0
+    )
+    if total_chunks == 0:
+        raise HTTPException(status_code=404, detail="Documento sin chunks procesados")
 
-    if not index.get("embeddings_computed"):
-        raise HTTPException(status_code=409, detail="Calcula embeddings antes de generar evaluaciones")
+    pending = (
+        db.query(func.count(models.Chunk.chunk_id))
+        .filter(
+            models.Chunk.documento_id == documento.documento_id,
+            models.Chunk.embedding.is_(None),
+        )
+        .scalar()
+        or 0
+    )
+    if pending:
+        raise HTTPException(status_code=409, detail="Embeddings no están listos para este documento")
+
+    rows = _fetch_chunk_rows(db, documento.documento_id)
 
     profesor = db.query(models.Profesor).filter(models.Profesor.profesor_id == payload.profesor_id).first()
     if profesor is None:
@@ -195,18 +234,7 @@ async def generate_evaluation(payload: EvaluationRequest, db: Session = Depends(
     if aula is None:
         raise HTTPException(status_code=403, detail="El aula no pertenece al profesor")
 
-    documento_db: Optional[models.Documento] = None
-    try:
-        documento_id = int(payload.doc_id)
-    except ValueError:
-        documento_id = None
-
-    if documento_id is not None:
-        documento_db = db.query(models.Documento).filter(
-            models.Documento.documento_id == documento_id,
-        ).first()
-
-    selected_chunks = _select_chunks(index, payload.section, payload.topic, payload.top_k_chunks)
+    selected_chunks = _select_chunks(rows, payload.section, payload.topic, payload.top_k_chunks)
     if not selected_chunks:
         raise HTTPException(status_code=404, detail="No hay chunks disponibles para la sección/tópico solicitado")
 
@@ -235,13 +263,10 @@ async def generate_evaluation(payload: EvaluationRequest, db: Session = Depends(
 
     created_questions: List[QuestionPayload] = questions[: payload.num_questions]
 
-    if documento_db is None:
-        return EvaluationResponse(evaluacion_id=0, preguntas=created_questions)
-
     quiz = models.Quiz(
         profesor_id=payload.profesor_id,
         titulo=payload.titulo,
-        documento_id=documento_db.documento_id,
+        documento_id=documento.documento_id,
         aula_id=payload.aula_id,
         fecha_creacion=datetime.utcnow(),
         es_oficial=False,
