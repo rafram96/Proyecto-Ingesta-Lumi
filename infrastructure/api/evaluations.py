@@ -318,6 +318,64 @@ def _run_enum_setup(db: Session) -> EnumSetupResponse:
 def ensure_postgres_enums(db: Session = Depends(get_db)):
     return _run_enum_setup(db)
 
+TARGET_SCHEMA = "group3_schema"
+ENUMS = ["tipopreguntaenum", "nivelcomprensionenum"]
+
+@router.post("/fix-enums-schema")
+def fix_enums_schema(db: Session = Depends(get_db)):
+    results = []
+
+    for enum_name in ENUMS:
+        # Detectar dónde está actualmente el enum
+        current_schema = db.execute(
+            """
+            SELECT n.nspname
+            FROM pg_type t
+            JOIN pg_namespace n ON n.oid = t.typnamespace
+            WHERE t.typname = :enum
+            """,
+            {"enum": enum_name}
+        ).scalar()
+
+        if not current_schema:
+            results.append({
+                "enum": enum_name,
+                "status": "missing",
+                "message": "El tipo no existe en la base de datos."
+            })
+            continue
+
+        if current_schema == TARGET_SCHEMA:
+            results.append({
+                "enum": enum_name,
+                "status": "ok",
+                "message": f"El enum ya está en el schema {TARGET_SCHEMA}."
+            })
+            continue
+
+        # Intentar mover el enum
+        try:
+            db.execute(
+                f'ALTER TYPE {current_schema}."{enum_name}" SET SCHEMA {TARGET_SCHEMA};'
+            )
+            db.commit()
+            results.append({
+                "enum": enum_name,
+                "status": "moved",
+                "from": current_schema,
+                "to": TARGET_SCHEMA
+            })
+        except Exception as e:
+            db.rollback()
+            results.append({
+                "enum": enum_name,
+                "status": "error",
+                "from": current_schema,
+                "to": TARGET_SCHEMA,
+                "error": str(e)
+            })
+
+    return {"schema_target": TARGET_SCHEMA, "results": results}
 
 @router.post("/", response_model=EvaluationResponse)
 async def generate_evaluation(payload: EvaluationRequest, db: Session = Depends(get_db)):
