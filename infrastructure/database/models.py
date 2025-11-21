@@ -255,7 +255,13 @@ class RespuestaEstudiante(Base):
     respuesta_dada: Mapped[str] = mapped_column(Text, nullable=False)
     es_correcta_ia: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True) # Nulo si no es binario
     feedback_ia: Mapped[Optional[str]] = mapped_column(Text)
-    nivel_logro_cualitativo: Mapped[Optional[NivelLogroCualitativoEnum]] = mapped_column(SQLEnum(NivelLogroCualitativoEnum))
+    nivel_logro_cualitativo: Mapped[Optional[NivelLogroCualitativoEnum]] = mapped_column(
+        SQLEnum(
+            NivelLogroCualitativoEnum,
+            name="nivellogrocualitativoenum",
+            schema=ENUM_SCHEMA,
+        )
+    )
     fecha_respuesta: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), default=datetime.utcnow)
     tokens_consumidos_llm: Mapped[Optional[int]] = mapped_column(Integer, default=0)
 
@@ -283,7 +289,14 @@ class ChatMensaje(Base):
 
     mensaje_id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
     conversacion_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("conversacion.conversacion_id"), nullable=False)
-    remitente: Mapped[RemitenteEnum] = mapped_column(SQLEnum(RemitenteEnum), nullable=False)
+    remitente: Mapped[RemitenteEnum] = mapped_column(
+        SQLEnum(
+            RemitenteEnum,
+            name="remitenteenum",
+            schema=ENUM_SCHEMA,
+        ),
+        nullable=False,
+    )
     texto_mensaje: Mapped[str] = mapped_column(Text, nullable=False)
     fecha_envio: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), default=datetime.utcnow)
     tokens_consumidos_llm: Mapped[Optional[int]] = mapped_column(Integer, default=0)
@@ -307,7 +320,14 @@ class Cosmetico(Base):
 
     cosmetico_id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
     nombre: Mapped[str] = mapped_column(String(100), nullable=False)
-    tipo: Mapped[TipoCosmeticoEnum] = mapped_column(SQLEnum(TipoCosmeticoEnum), nullable=False)
+    tipo: Mapped[TipoCosmeticoEnum] = mapped_column(
+        SQLEnum(
+            TipoCosmeticoEnum,
+            name="tipocosmeticoenum",
+            schema=ENUM_SCHEMA,
+        ),
+        nullable=False,
+    )
     precio: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     url_imagen: Mapped[str] = mapped_column(Text, nullable=False)
 
