@@ -35,6 +35,7 @@ DEFAULT_DB_SCHEMA_RAW = os.getenv("DB_SCHEMA_DEFAULT")
 DEFAULT_DB_SCHEMA = DEFAULT_DB_SCHEMA_RAW.strip() if DEFAULT_DB_SCHEMA_RAW else None
 metadata = MetaData(schema=DEFAULT_DB_SCHEMA) if DEFAULT_DB_SCHEMA else MetaData()
 Base = declarative_base(metadata=metadata)
+ENUM_SCHEMA = metadata.schema or os.getenv("DB_SCHEMA_DEFAULT") or "group3_schema"
 
 import enum
 
@@ -220,10 +221,24 @@ class Pregunta(Base):
     pregunta_id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
     quiz_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("quiz.evaluacion_id"), nullable=False)
     texto_pregunta: Mapped[str] = mapped_column(Text, nullable=False)
-    tipo_pregunta: Mapped[TipoPreguntaEnum] = mapped_column(SQLEnum(TipoPreguntaEnum), nullable=False)
+    tipo_pregunta: Mapped[TipoPreguntaEnum] = mapped_column(
+        SQLEnum(
+            TipoPreguntaEnum,
+            name="tipopreguntaenum",
+            schema=ENUM_SCHEMA,
+        ),
+        nullable=False,
+    )
     opciones_respuesta: Mapped[Optional[dict]] = mapped_column(JSONB) # Diccionario para opciones múltiples
     respuesta_correcta: Mapped[Optional[str]] = mapped_column(Text)
-    nivel_comprension: Mapped[NivelComprensionEnum] = mapped_column(SQLEnum(NivelComprensionEnum), nullable=False)
+    nivel_comprension: Mapped[NivelComprensionEnum] = mapped_column(
+        SQLEnum(
+            NivelComprensionEnum,
+            name="nivelcomprensionenum",
+            schema=ENUM_SCHEMA,
+        ),
+        nullable=False,
+    )
     competencia_evaluada: Mapped[Optional[str]] = mapped_column(String(255))
     desempeno_evaluado: Mapped[Optional[str]] = mapped_column(String(255))
 
