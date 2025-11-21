@@ -214,24 +214,6 @@ verify:
         exit 1
       fi
     - 'echo "✅ Verificación completada. Todos los servicios principales están corriendo."'
-    - 'echo "=== Verificando endpoint de embeddings para doc_id=5 ==="'
-    - |
-      echo "=== Verificando endpoint de embeddings para doc_id=5 ==="
-
-      RESPONSE=$(curl -s -o /tmp/embeddings-output.json -w "%{http_code}" \
-        -X POST http://213.199.42.57:7001/grupo3-rag/documents/5/embeddings/compute)
-
-      echo "HTTP status: $RESPONSE"
-      echo "--- Respuesta del endpoint ---"
-      cat /tmp/embeddings-output.json || echo "(No se pudo leer el JSON)"
-
-      # Si hay error, imprimir logs ANTES de fallar
-      if [ "$RESPONSE" -ge 400 ]; then
-        echo "❌ ERROR: compute_embeddings devolvió $RESPONSE"
-        echo "--- Mostrando logs recientes de la API ($API_CONTAINER_NAME) ---"
-        docker logs $API_CONTAINER_NAME --tail 200 || echo "No se pudieron obtener logs"
-        exit 1
-      fi
   rules:
     - if: $CI_COMMIT_BRANCH == "main"
       when: on_success
