@@ -17,7 +17,11 @@ from infrastructure.database.database import get_db
 
 router = APIRouter(prefix="/grupo3-rag/evaluations", tags=["Evaluations"])
 logger = logging.getLogger("evaluations")
-DB_SCHEMA = models.Base.metadata.schema or "public"
+DEFAULT_DB_SCHEMA = (
+    models.Base.metadata.schema
+    or os.getenv("DB_SCHEMA_DEFAULT")
+    or "group3_schema"
+)
 
 def _parse_doc_id(doc_id: str) -> int:
     try:
@@ -82,6 +86,7 @@ class EvaluationResponse(BaseModel):
 
 
 class EnumSetupResponse(BaseModel):
+    schema: str
     created: List[str]
     updated: List[str]
     already_present: List[str]
@@ -225,7 +230,19 @@ def _friendly_db_error(exc: Exception) -> Optional[str]:
     return None
 
 
-def _list_enum_values(db: Session, type_name: str) -> List[str]:
+def _quote_identifier(name: str) -> str:
+    if not name:
+        raise HTTPException(status_code=400, detail="Nombre de esquema/tipo inválido")
+    if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", name):
+        raise HTTPException(status_code=400, detail=f"Identificador inválido: {name}")
+    return f'"{name}"'
+
+
+def _format_enum_value(value: str) -> str:
+    return "'" + value.replace("'", "''") + "'"
+
+
+def _list_enum_values(db: Session, type_name: str, schema: str) -> List[str]:
     query = text(
         """
         SELECT e.enumlabel
@@ -237,50 +254,56 @@ def _list_enum_values(db: Session, type_name: str) -> List[str]:
         ORDER BY e.enumsortorder
         """
     )
-    rows = db.execute(query, {"type_name": type_name, "schema": DB_SCHEMA}).fetchall()
+    rows = db.execute(query, {"type_name": type_name, "schema": schema}).fetchall()
     return [row[0] for row in rows]
 
 
-def _create_enum_type(db: Session, type_name: str, values: List[str]) -> None:
-    safe_values = ", ".join([f"'{v}'" for v in values])
-    schema_prefix = f'{DB_SCHEMA}.' if DB_SCHEMA else ""
-    ddl = text(f"CREATE TYPE {schema_prefix}{type_name} AS ENUM ({safe_values})")
+def _create_enum_type(db: Session, type_name: str, values: List[str], schema: str) -> None:
+    safe_values = ", ".join(_format_enum_value(v) for v in values)
+    schema_prefix = f"{_quote_identifier(schema)}." if schema else ""
+    ddl = text(f"CREATE TYPE {schema_prefix}{_quote_identifier(type_name)} AS ENUM ({safe_values})")
     db.execute(ddl)
 
 
-def _add_enum_values(db: Session, type_name: str, missing_values: List[str]) -> None:
-    schema_prefix = f'{DB_SCHEMA}.' if DB_SCHEMA else ""
+def _add_enum_values(db: Session, type_name: str, missing_values: List[str], schema: str) -> None:
+    schema_prefix = f"{_quote_identifier(schema)}." if schema else ""
+    type_ref = f"{schema_prefix}{_quote_identifier(type_name)}"
     for value in missing_values:
-        db.execute(text(f"ALTER TYPE {schema_prefix}{type_name} ADD VALUE IF NOT EXISTS :val"), {"val": value})
+        ddl = text(f"ALTER TYPE {type_ref} ADD VALUE IF NOT EXISTS {_format_enum_value(value)}")
+        db.execute(ddl)
 
 
-def _ensure_enum(db: Session, type_name: str, values: List[str]) -> str:
-    existing = _list_enum_values(db, type_name)
+def _ensure_enum(db: Session, type_name: str, values: List[str], schema: str) -> str:
+    existing = _list_enum_values(db, type_name, schema)
     if not existing:
-        _create_enum_type(db, type_name, values)
+        _create_enum_type(db, type_name, values, schema)
         return "created"
     missing = [v for v in values if v not in existing]
     if missing:
-        _add_enum_values(db, type_name, missing)
+        _add_enum_values(db, type_name, missing, schema)
         return "updated"
     return "present"
 
 
-@router.post("/maintenance/ensure-enums", response_model=EnumSetupResponse)
-def ensure_postgres_enums(db: Session = Depends(get_db)):
+def _run_enum_setup(db: Session) -> EnumSetupResponse:
+    target_schema = DEFAULT_DB_SCHEMA.strip() or "group3_schema"
     statuses = {}
     try:
         statuses["tipopreguntaenum"] = _ensure_enum(
             db,
             "tipopreguntaenum",
             [member.value for member in models.TipoPreguntaEnum],
+            target_schema,
         )
         statuses["nivelcomprensionenum"] = _ensure_enum(
             db,
             "nivelcomprensionenum",
             [member.value for member in models.NivelComprensionEnum],
+            target_schema,
         )
         db.commit()
+    except HTTPException:
+        raise
     except Exception as exc:
         db.rollback()
         _raise_internal_error("No se pudieron asegurar los tipos ENUM", exc)
@@ -288,8 +311,12 @@ def ensure_postgres_enums(db: Session = Depends(get_db)):
     created = [name for name, status in statuses.items() if status == "created"]
     updated = [name for name, status in statuses.items() if status == "updated"]
     already = [name for name, status in statuses.items() if status == "present"]
+    return EnumSetupResponse(schema=target_schema, created=created, updated=updated, already_present=already)
 
-    return EnumSetupResponse(created=created, updated=updated, already_present=already)
+
+@router.post("/maintenance/ensure-enums", response_model=EnumSetupResponse)
+def ensure_postgres_enums(db: Session = Depends(get_db)):
+    return _run_enum_setup(db)
 
 
 @router.post("/", response_model=EvaluationResponse)
