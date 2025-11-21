@@ -9,7 +9,7 @@ from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import func
+from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 
 from infrastructure.database import models
@@ -17,6 +17,7 @@ from infrastructure.database.database import get_db
 
 router = APIRouter(prefix="/grupo3-rag/evaluations", tags=["Evaluations"])
 logger = logging.getLogger("evaluations")
+DB_SCHEMA = models.Base.metadata.schema or "public"
 
 def _parse_doc_id(doc_id: str) -> int:
     try:
@@ -78,6 +79,12 @@ class EvaluationRequest(BaseModel):
 class EvaluationResponse(BaseModel):
     evaluacion_id: int
     preguntas: List[QuestionPayload]
+
+
+class EnumSetupResponse(BaseModel):
+    created: List[str]
+    updated: List[str]
+    already_present: List[str]
 
 
 def _sanitize_response_text(raw_text: str) -> str:
@@ -202,7 +209,87 @@ def _call_gemini(prompt: str) -> str:
 
 def _raise_internal_error(context: str, exc: Exception) -> None:
     logger.exception("%s: %s", context, exc)
-    raise HTTPException(status_code=500, detail=f"{context}. Detalle técnico: {exc}")
+    message = _friendly_db_error(exc) or f"{context}. Detalle técnico: {exc}"
+    raise HTTPException(status_code=500, detail=message)
+
+
+def _friendly_db_error(exc: Exception) -> Optional[str]:
+    text = str(exc).lower()
+    if "tipopreguntaenum" in text or "nivelcomprensionenum" in text:
+        return (
+            "La base de datos no tiene creados los tipos enumerados requeridos (tipopreguntaenum o nivelcomprensionenum). "
+            "Ejecuta las migraciones/sql del esquema o crea los tipos enum manualmente antes de generar evaluaciones."
+        )
+    if "undefinedobject" in exc.__class__.__name__.lower():
+        return "La base de datos devolvió UndefinedObject. Verifica que el esquema y tipos personalizados existan."
+    return None
+
+
+def _list_enum_values(db: Session, type_name: str) -> List[str]:
+    query = text(
+        """
+        SELECT e.enumlabel
+        FROM pg_type t
+        JOIN pg_enum e ON t.oid = e.enumtypid
+        JOIN pg_namespace n ON n.oid = t.typnamespace
+        WHERE t.typname = :type_name
+        AND n.nspname = :schema
+        ORDER BY e.enumsortorder
+        """
+    )
+    rows = db.execute(query, {"type_name": type_name, "schema": DB_SCHEMA}).fetchall()
+    return [row[0] for row in rows]
+
+
+def _create_enum_type(db: Session, type_name: str, values: List[str]) -> None:
+    safe_values = ", ".join([f"'{v}'" for v in values])
+    schema_prefix = f'{DB_SCHEMA}.' if DB_SCHEMA else ""
+    ddl = text(f"CREATE TYPE {schema_prefix}{type_name} AS ENUM ({safe_values})")
+    db.execute(ddl)
+
+
+def _add_enum_values(db: Session, type_name: str, missing_values: List[str]) -> None:
+    schema_prefix = f'{DB_SCHEMA}.' if DB_SCHEMA else ""
+    for value in missing_values:
+        db.execute(text(f"ALTER TYPE {schema_prefix}{type_name} ADD VALUE IF NOT EXISTS :val"), {"val": value})
+
+
+def _ensure_enum(db: Session, type_name: str, values: List[str]) -> str:
+    existing = _list_enum_values(db, type_name)
+    if not existing:
+        _create_enum_type(db, type_name, values)
+        return "created"
+    missing = [v for v in values if v not in existing]
+    if missing:
+        _add_enum_values(db, type_name, missing)
+        return "updated"
+    return "present"
+
+
+@router.post("/maintenance/ensure-enums", response_model=EnumSetupResponse)
+def ensure_postgres_enums(db: Session = Depends(get_db)):
+    statuses = {}
+    try:
+        statuses["tipopreguntaenum"] = _ensure_enum(
+            db,
+            "tipopreguntaenum",
+            [member.value for member in models.TipoPreguntaEnum],
+        )
+        statuses["nivelcomprensionenum"] = _ensure_enum(
+            db,
+            "nivelcomprensionenum",
+            [member.value for member in models.NivelComprensionEnum],
+        )
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        _raise_internal_error("No se pudieron asegurar los tipos ENUM", exc)
+
+    created = [name for name, status in statuses.items() if status == "created"]
+    updated = [name for name, status in statuses.items() if status == "updated"]
+    already = [name for name, status in statuses.items() if status == "present"]
+
+    return EnumSetupResponse(created=created, updated=updated, already_present=already)
 
 
 @router.post("/", response_model=EvaluationResponse)
