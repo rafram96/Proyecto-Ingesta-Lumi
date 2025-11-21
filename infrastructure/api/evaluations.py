@@ -318,64 +318,78 @@ def _run_enum_setup(db: Session) -> EnumSetupResponse:
 def ensure_postgres_enums(db: Session = Depends(get_db)):
     return _run_enum_setup(db)
 
-TARGET_SCHEMA = "group3_schema"
-ENUMS = ["tipopreguntaenum", "nivelcomprensionenum"]
+ENUM_NAMES = ("tipopreguntaenum", "nivelcomprensionenum")
 
-@router.post("/fix-enums-schema")
+
+@router.post("/maintenance/fix-enums-schema")
 def fix_enums_schema(db: Session = Depends(get_db)):
-    results = []
+    target_schema = DEFAULT_DB_SCHEMA.strip() or "group3_schema"
+    results: List[dict] = []
 
-    for enum_name in ENUMS:
-        # Detectar dónde está actualmente el enum
+    for enum_name in ENUM_NAMES:
         current_schema = db.execute(
-            """
-            SELECT n.nspname
-            FROM pg_type t
-            JOIN pg_namespace n ON n.oid = t.typnamespace
-            WHERE t.typname = :enum
-            """,
-            {"enum": enum_name}
+            text(
+                """
+                SELECT n.nspname
+                FROM pg_type t
+                JOIN pg_namespace n ON n.oid = t.typnamespace
+                WHERE t.typname = :enum
+                """
+            ),
+            {"enum": enum_name},
         ).scalar()
 
         if not current_schema:
-            results.append({
-                "enum": enum_name,
-                "status": "missing",
-                "message": "El tipo no existe en la base de datos."
-            })
-            continue
-
-        if current_schema == TARGET_SCHEMA:
-            results.append({
-                "enum": enum_name,
-                "status": "ok",
-                "message": f"El enum ya está en el schema {TARGET_SCHEMA}."
-            })
-            continue
-
-        # Intentar mover el enum
-        try:
-            db.execute(
-                f'ALTER TYPE {current_schema}."{enum_name}" SET SCHEMA {TARGET_SCHEMA};'
+            results.append(
+                {
+                    "enum": enum_name,
+                    "status": "missing",
+                    "message": "El tipo no existe en la base de datos.",
+                }
             )
-            db.commit()
-            results.append({
-                "enum": enum_name,
-                "status": "moved",
-                "from": current_schema,
-                "to": TARGET_SCHEMA
-            })
-        except Exception as e:
-            db.rollback()
-            results.append({
-                "enum": enum_name,
-                "status": "error",
-                "from": current_schema,
-                "to": TARGET_SCHEMA,
-                "error": str(e)
-            })
+            continue
 
-    return {"schema_target": TARGET_SCHEMA, "results": results}
+        if current_schema == target_schema:
+            results.append(
+                {
+                    "enum": enum_name,
+                    "status": "ok",
+                    "message": f"El enum ya está en el schema {target_schema}.",
+                }
+            )
+            continue
+
+        try:
+            stmt = text(
+                f"ALTER TYPE {_quote_identifier(current_schema)}.{_quote_identifier(enum_name)} SET SCHEMA {_quote_identifier(target_schema)}"
+            )
+            db.execute(stmt)
+            results.append(
+                {
+                    "enum": enum_name,
+                    "status": "moved",
+                    "from": current_schema,
+                    "to": target_schema,
+                }
+            )
+        except Exception as exc:
+            results.append(
+                {
+                    "enum": enum_name,
+                    "status": "error",
+                    "from": current_schema,
+                    "to": target_schema,
+                    "error": str(exc),
+                }
+            )
+
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise HTTPException(status_code=500, detail="No se pudieron mover los tipos ENUM")
+
+    return {"schema_target": target_schema, "results": results}
 
 @router.post("/", response_model=EvaluationResponse)
 async def generate_evaluation(payload: EvaluationRequest, db: Session = Depends(get_db)):
