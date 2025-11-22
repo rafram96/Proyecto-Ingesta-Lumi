@@ -101,6 +101,38 @@ def _sanitize_response_text(raw_text: str) -> str:
         return match.group(0)
     return raw_text.strip()
 
+def _friendly_db_error(exc: Exception) -> Optional[str]:
+    text = str(exc).lower()
+
+    # Error 42704 = undefined_object (tipo no existe)
+    if "undefined_object" in text or "42704" in text:
+        return (
+            "El tipo ENUM solicitado no existe en la base de datos. "
+            "Ejecuta /grupo3-rag/evaluations/maintenance/ensure-enums primero."
+        )
+
+    # Error 23505 = duplicate_object (intento de recrear tipo)
+    if "duplicate_object" in text or "23505" in text:
+        return (
+            "El tipo ENUM ya existe, pero en otro schema o fue creado previamente. "
+            "Ejecuta /grupo3-rag/evaluations/maintenance/fix-enums-schema."
+        )
+
+    # Error por schema incorrecto
+    if "does not exist" in text and "schema" in text:
+        return (
+            "El schema del tipo ENUM es incorrecto. "
+            "Verifica DEFAULT_DB_SCHEMA o usa /fix-enums-schema."
+        )
+
+    # Error CAST: cuando el ORM intenta usar el enum pero PostgreSQL no tiene el valor
+    if "invalid input value for enum" in text:
+        return (
+            "La BD tiene el tipo ENUM pero le falta un valor requerido. "
+            "Ejecuta /ensure-enums para agregar valores faltantes."
+        )
+
+    return None
 
 def _question_from_dict(payload: dict) -> QuestionPayload:
     return QuestionPayload(
