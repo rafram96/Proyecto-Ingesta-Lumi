@@ -328,6 +328,7 @@ def delete_conversation_route(
         # Asumimos que el modelo tiene cascade o que SQLAlchemy lo maneja
         db.delete(conv)
         db.commit()
+    except Exception as exc:
         db.rollback()
         _handle_repo_errors(exc)
 
