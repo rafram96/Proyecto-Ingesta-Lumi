@@ -246,6 +246,83 @@ def _raise_internal_error(context: str, exc: Exception) -> None:
     raise HTTPException(status_code=500, detail=message)
 
 
+class EvaluationListItem(BaseModel):
+    evaluacion_id: int
+    titulo: str
+    profesor_id: int
+    aula_id: int
+    nombre_aula: str
+    fecha_creacion: datetime
+    total_preguntas: int
+
+@router.get(
+    "/list",
+    response_model=List[EvaluationListItem],
+    summary="Listar evaluaciones",
+    description="Retorna una lista de evaluaciones creadas, con filtros opcionales."
+)
+def list_evaluations(
+    profesor_id: Optional[int] = Query(None, description="Filtrar por ID de profesor"),
+    aula_id: Optional[int] = Query(None, description="Filtrar por ID de aula"),
+    limit: int = Query(20, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db)
+):
+    query = db.query(models.Quiz).join(models.Aula)
+    if profesor_id:
+        query = query.filter(models.Quiz.profesor_id == profesor_id)
+    if aula_id:
+        query = query.filter(models.Quiz.aula_id == aula_id)
+    
+    quizzes = query.order_by(models.Quiz.fecha_creacion.desc()).offset(offset).limit(limit).all()
+    
+    results = []
+    for q in quizzes:
+        count_q = db.query(func.count(models.Pregunta.pregunta_id)).filter(models.Pregunta.quiz_id == q.evaluacion_id).scalar()
+        results.append(EvaluationListItem(
+            evaluacion_id=q.evaluacion_id,
+            titulo=q.titulo,
+            profesor_id=q.profesor_id,
+            aula_id=q.aula_id,
+            nombre_aula=f"{q.aula.nombre_aula} {q.aula.grado_seccion}",
+            fecha_creacion=q.fecha_creacion,
+            total_preguntas=count_q or 0
+        ))
+    return results
+
+@router.delete(
+    "/{evaluacion_id}",
+    status_code=204,
+    summary="Eliminar evaluación",
+    description="Elimina una evaluación y todos sus datos asociados (preguntas, respuestas)."
+)
+def delete_evaluation(evaluacion_id: int, db: Session = Depends(get_db)):
+    quiz = db.query(models.Quiz).filter(models.Quiz.evaluacion_id == evaluacion_id).first()
+    if not quiz:
+        raise HTTPException(status_code=404, detail="Evaluación no encontrada")
+    
+    try:
+        questions = db.query(models.Pregunta.pregunta_id).filter(models.Pregunta.quiz_id == evaluacion_id).all()
+        question_ids = [q.pregunta_id for q in questions]
+        
+        if question_ids:
+            db.query(models.RespuestaEstudiante).filter(
+                models.RespuestaEstudiante.pregunta_id.in_(question_ids)
+            ).delete(synchronize_session=False)
+        
+        # 2. Delete questions
+        db.query(models.Pregunta).filter(models.Pregunta.quiz_id == evaluacion_id).delete(synchronize_session=False)
+        
+        # 3. Delete quiz
+        db.delete(quiz)
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        _raise_internal_error("Error eliminando evaluación", exc)
+    
+    return None
+
+
 
 
 @router.post(
