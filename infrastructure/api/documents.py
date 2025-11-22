@@ -471,7 +471,12 @@ def _chunk_text(text: str, words_per_chunk: int = 200):
     return chunks
 
 
-@router.post("/upload", response_model=UploadResponse)
+@router.post(
+    "/upload",
+    response_model=UploadResponse,
+    summary="Subir documento PDF",
+    description="Sube un archivo PDF, extrae su texto y lo divide en chunks.",
+)
 async def upload_pdf(
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
@@ -579,7 +584,11 @@ async def upload_pdf(
     return UploadResponse(doc_id=str(documento.documento_id), chunks=chunks_created, status=status_out)
 
 
-@router.get("/")
+@router.get(
+    "/",
+    summary="Listar documentos",
+    description="Devuelve una lista de todos los documentos subidos y su estado.",
+)
 async def list_documents(db: Session = Depends(get_db)):
     documentos = (
         db.query(models.Documento)
@@ -596,7 +605,11 @@ async def list_documents(db: Session = Depends(get_db)):
     ]
 
 
-@router.get("/{doc_id}")
+@router.get(
+    "/{doc_id}",
+    summary="Obtener documento",
+    description="Devuelve los metadatos y contenido (chunks) de un documento específico.",
+)
 async def get_document(doc_id: str, db: Session = Depends(get_db)):
     documento = _get_document_or_404(db, doc_id)
     rows = _fetch_chunk_rows(db, documento.documento_id)
@@ -608,7 +621,11 @@ async def get_document(doc_id: str, db: Session = Depends(get_db)):
     return _strip_embeddings_from_payload(payload)
 
 
-@router.get("/{doc_id}/file")
+@router.get(
+    "/{doc_id}/file",
+    summary="Descargar archivo PDF",
+    description="Descarga el archivo PDF original asociado al documento.",
+)
 async def download_file(doc_id: str, db: Session = Depends(get_db)):
     documento = _get_document_or_404(db, doc_id)
     file_path = Path(documento.url) if documento.url else DATA_DIR / str(documento.documento_id) / "file.pdf"
@@ -618,7 +635,12 @@ async def download_file(doc_id: str, db: Session = Depends(get_db)):
     return FileResponse(str(file_path), filename=file_path.name, media_type=media_type)
 
 
-@router.get("/{doc_id}/chunks", response_model=DocumentChunksResponse)
+@router.get(
+    "/{doc_id}/chunks",
+    response_model=DocumentChunksResponse,
+    summary="Obtener chunks del documento",
+    description="Devuelve los chunks de texto del documento organizados por secciones.",
+)
 async def document_chunks(doc_id: str, db: Session = Depends(get_db)):
     documento = _get_document_or_404(db, doc_id)
     rows = _fetch_chunk_rows(db, documento.documento_id)
@@ -642,14 +664,22 @@ async def document_chunks(doc_id: str, db: Session = Depends(get_db)):
     )
 
 
-@router.get("/{doc_id}/sections")
+@router.get(
+    "/{doc_id}/sections",
+    summary="Listar secciones del documento",
+    description="Devuelve un resumen de las secciones detectadas en el documento.",
+)
 async def list_sections(doc_id: str, db: Session = Depends(get_db)):
     documento = _get_document_or_404(db, doc_id)
     sections_payload = [summary.model_dump() for summary in _sections_for_document(db, documento.documento_id)]
     return {"doc_id": str(documento.documento_id), "sections": sections_payload}
 
 
-@router.delete("/{doc_id}")
+@router.delete(
+    "/{doc_id}",
+    summary="Eliminar documento",
+    description="Elimina un documento, sus chunks y evaluaciones asociadas.",
+)
 async def delete_document(doc_id: str, db: Session = Depends(get_db)):
     documento = _get_document_or_404(db, doc_id)
 
@@ -670,7 +700,11 @@ async def delete_document(doc_id: str, db: Session = Depends(get_db)):
     return {"doc_id": str(documento.documento_id), "status": "deleted"}
 
 
-@router.post("/{doc_id}/embeddings/compute")
+@router.post(
+    "/{doc_id}/embeddings/compute",
+    summary="Calcular embeddings",
+    description="Genera embeddings vectoriales para los chunks del documento usando Gemini.",
+)
 async def compute_embeddings(doc_id: str, db: Session = Depends(get_db)):
     documento = _get_document_or_404(db, doc_id)
     logger.debug("Embeddings compute requested doc_id=%s", documento.documento_id)
@@ -711,7 +745,11 @@ async def compute_embeddings(doc_id: str, db: Session = Depends(get_db)):
         )
 
 
-@router.post("/embeddings/purge")
+@router.post(
+    "/embeddings/purge",
+    summary="Purgar embeddings",
+    description="Elimina los embeddings generados para un documento (o todos si no se especifica ID).",
+)
 async def purge_embeddings(
     documento_id: Optional[str] = Query(default=None),
     db: Session = Depends(get_db),
@@ -728,7 +766,12 @@ async def purge_embeddings(
 
 
 # EVALUAR
-@router.post("/{doc_id}/evaluate", response_model=EvalResponse)
+@router.post(
+    "/{doc_id}/evaluate",
+    response_model=EvalResponse,
+    summary="Evaluar documento (RAG)",
+    description="Realiza una búsqueda semántica (RAG) sobre el documento para responder una pregunta.",
+)
 async def evaluate_doc(doc_id: str, body: EvalRequest, db: Session = Depends(get_db)):
     try:
         documento = _get_document_or_404(db, doc_id)

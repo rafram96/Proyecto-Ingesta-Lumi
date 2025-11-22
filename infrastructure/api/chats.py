@@ -105,6 +105,8 @@ def _handle_repo_errors(exc: Exception):
 @router.post(
     "/teachers/{teacher_id}/students/{student_id}/conversations",
     response_model=ConversationResponse,
+    summary="Crear conversación (Profesor)",
+    description="Permite a un profesor iniciar una nueva conversación con un estudiante específico.",
 )
 def create_conversation_route(
     teacher_id: int,
@@ -127,6 +129,8 @@ def create_conversation_route(
 @router.get(
     "/teachers/{teacher_id}/students/{student_id}/conversations",
     response_model=List[ConversationResponse],
+    summary="Listar conversaciones (Profesor)",
+    description="Devuelve el historial de conversaciones entre un profesor y un estudiante.",
 )
 def list_conversations_route(
     teacher_id: int,
@@ -151,6 +155,8 @@ def list_conversations_route(
 @router.post(
     "/students/{student_id}/conversations",
     response_model=ConversationResponse,
+    summary="Crear conversación (Estudiante)",
+    description="Permite a un estudiante iniciar una nueva conversación con su profesor asignado.",
 )
 def student_create_conversation_route(
     student_id: int,
@@ -171,6 +177,8 @@ def student_create_conversation_route(
 @router.get(
     "/students/{student_id}/conversations",
     response_model=List[ConversationResponse],
+    summary="Listar conversaciones (Estudiante)",
+    description="Devuelve todas las conversaciones del estudiante.",
 )
 def student_list_conversations_route(
     student_id: int,
@@ -193,6 +201,8 @@ def student_list_conversations_route(
 @router.get(
     "/students/{student_id}/conversations/{conversation_id}",
     response_model=ConversationDetailResponse,
+    summary="Obtener detalle de conversación (Estudiante)",
+    description="Devuelve los mensajes de una conversación específica para el estudiante.",
 )
 def student_conversation_detail_route(
     student_id: int,
@@ -224,6 +234,8 @@ def student_conversation_detail_route(
 @router.post(
     "/students/{student_id}/conversations/{conversation_id}/messages",
     response_model=MessageResponse,
+    summary="Enviar mensaje (Estudiante)",
+    description="Agrega un mensaje del estudiante a la conversación.",
 )
 def student_append_message_route(
     student_id: int,
@@ -256,6 +268,8 @@ def student_append_message_route(
 @router.post(
     "/teachers/{teacher_id}/conversations/{conversation_id}/messages",
     response_model=MessageResponse,
+    summary="Enviar mensaje (Profesor)",
+    description="Agrega un mensaje del profesor a la conversación.",
 )
 def append_message_route(
     teacher_id: int,
@@ -285,6 +299,8 @@ def append_message_route(
 @router.get(
     "/teachers/{teacher_id}/conversations/{conversation_id}",
     response_model=ConversationDetailResponse,
+    summary="Obtener detalle de conversación (Profesor)",
+    description="Devuelve los mensajes de una conversación específica para el profesor.",
 )
 def conversation_detail_route(
     teacher_id: int,
@@ -309,23 +325,25 @@ def conversation_detail_route(
             conversacion=ConversationResponse.from_model(conversation),
             mensajes=[MessageResponse.from_model(msg) for msg in messages],
         )
-    except Exception as exc:  # pragma: no cover
+    except Exception as exc:
         _handle_repo_errors(exc)
 
 
-@router.delete("/{conversation_id}", status_code=204)
+@router.delete(
+    "/{conversation_id}",
+    status_code=204,
+    summary="Eliminar conversación",
+    description="Elimina permanentemente una conversación y todos sus mensajes.",
+)
 def delete_conversation_route(
     conversation_id: int,
     db: Session = Depends(get_db),
 ):
     try:
-        # Primero verificamos si existe
         conv = db.query(models.Conversacion).filter(models.Conversacion.conversacion_id == conversation_id).first()
         if not conv:
             raise ChatNotFoundError(f"Conversación {conversation_id} no encontrada")
         
-        # Eliminamos (cascade se encargará de los mensajes si está configurado, sino lo hacemos manual)
-        # Asumimos que el modelo tiene cascade o que SQLAlchemy lo maneja
         db.delete(conv)
         db.commit()
     except Exception as exc:
@@ -333,17 +351,16 @@ def delete_conversation_route(
         _handle_repo_errors(exc)
 
 
-@router.post("/maintenance/fix-schema")
+@router.post(
+    "/maintenance/fix-schema",
+    summary="Corregir esquema de BD (Mantenimiento)",
+    description="Endpoint temporal para agregar columnas faltantes a la tabla chatmensaje.",
+)
 def fix_chat_schema(db: Session = Depends(get_db)):
-    """
-    Endpoint temporal para corregir el esquema de la base de datos.
-    Agrega la columna 'score_promedio_referencias' si no existe.
-    """
     from sqlalchemy import text
     
     schema = models.ENUM_SCHEMA
     try:
-        # Usamos text() para ejecutar SQL crudo de manera segura
         stmt = text(
             f"ALTER TABLE {schema}.chatmensaje "
             "ADD COLUMN IF NOT EXISTS score_promedio_referencias FLOAT DEFAULT 0.0"

@@ -103,7 +103,11 @@ def _get_gemini_client():
     return client
 
 
-@router.get("/health")
+@router.get(
+    "/health",
+    summary="Health Check",
+    description="Verifica que la API esté en línea.",
+)
 async def health():
     return {"status": "ok"}
 
@@ -133,7 +137,12 @@ async def _ping_database() -> float:
     return round(elapsed, 2)
 
 
-@router.get("/health/db", response_model=DBHealthResponse)
+@router.get(
+    "/health/db",
+    response_model=DBHealthResponse,
+    summary="Estado de la Base de Datos",
+    description="Verifica la conexión a la base de datos y mide la latencia.",
+)
 async def db_health():
     try:
         latency = await _ping_database()
@@ -143,7 +152,12 @@ async def db_health():
     return DBHealthResponse(status="ok", latency_ms=latency, database=_database_metadata())
 
 
-@router.get("/health/db/info", response_model=DBInfoResponse)
+@router.get(
+    "/health/db/info",
+    response_model=DBInfoResponse,
+    summary="Información de la Base de Datos",
+    description="Devuelve metadatos sobre la base de datos conectada (versión, nombre, esquema).",
+)
 async def db_health_info():
     def _fetch_info():
         with engine.connect() as connection:
@@ -189,7 +203,12 @@ def _resolve_schema_with_tables(tables: List[str], preferred: Optional[str] = No
     )
 
 
-@router.get("/health/db/tables", response_model=List[DBTableInfo])
+@router.get(
+    "/health/db/tables",
+    response_model=List[DBTableInfo],
+    summary="Listar tablas de la BD",
+    description="Devuelve una lista de tablas en el esquema especificado (o esquemas no-sistema) con conteo de filas.",
+)
 async def db_tables(
     schema: Optional[str] = Query(default=None, description="Schema específico a inspeccionar"),
 ):
@@ -213,7 +232,12 @@ async def db_tables(
         raise HTTPException(status_code=500, detail=f"Could not list tables: {exc}")
 
 
-@router.get("/health/db/table/{table_name}", response_model=DBTablePreview)
+@router.get(
+    "/health/db/table/{table_name}",
+    response_model=DBTablePreview,
+    summary="Previsualizar tabla",
+    description="Muestra las primeras filas de una tabla específica para depuración.",
+)
 async def db_table_preview(
     table_name: str,
     schema: Optional[str] = Query(default=None, description="Schema al que pertenece la tabla"),
@@ -275,7 +299,12 @@ async def db_table_preview(
 
 
 
-@router.get("/health/db/student-lookup", response_model=UserStudentLink)
+@router.get(
+    "/health/db/student-lookup",
+    response_model=UserStudentLink,
+    summary="Buscar Estudiante/Usuario",
+    description="Busca un usuario y su perfil de estudiante asociado por ID o email.",
+)
 async def db_student_lookup(
     usuario_id: Optional[int] = Query(
         default=None,
@@ -374,7 +403,12 @@ async def db_student_lookup(
         raise HTTPException(status_code=500, detail=f"No se pudo resolver el usuario/estudiante: {exc}")
 
 
-@router.get("/health/db/professor-lookup", response_model=ProfessorAssignment)
+@router.get(
+    "/health/db/professor-lookup",
+    response_model=ProfessorAssignment,
+    summary="Buscar Profesor/Aulas",
+    description="Busca un profesor y sus aulas asignadas.",
+)
 async def db_professor_lookup(
     profesor_id: Optional[int] = Query(
         default=None,
@@ -453,7 +487,12 @@ async def db_professor_lookup(
         raise HTTPException(status_code=500, detail=f"No se pudo obtener la asignación del profesor: {exc}")
 
 
-@router.post("/llm/generate", response_model=LLMResponse)
+@router.post(
+    "/llm/generate",
+    response_model=LLMResponse,
+    summary="Generar texto con LLM",
+    description="Endpoint directo para probar la generación de texto con Gemini.",
+)
 async def generate(request: PromptRequest):
     try:
         from google import genai

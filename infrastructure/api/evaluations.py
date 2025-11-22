@@ -248,8 +248,13 @@ def _raise_internal_error(context: str, exc: Exception) -> None:
 
 
 
-@router.post("/", response_model=EvaluationResponse)
-async def generate_evaluation(payload: EvaluationRequest, db: Session = Depends(get_db)):
+@router.post(
+    "/",
+    response_model=EvaluationResponse,
+    summary="Generar evaluación (Quiz)",
+    description="Genera un quiz de preguntas múltiples y abiertas basado en un documento y parámetros específicos.",
+)
+def generate_evaluation(payload: EvaluationRequest, db: Session = Depends(get_db)):
     if payload.num_questions <= 0:
         raise HTTPException(status_code=400, detail="num_questions debe ser > 0")
 
@@ -425,7 +430,12 @@ def _grade_open_answer(question_text: str, correct_answer: str, student_answer: 
     except Exception:
         return {"score": 0.0, "feedback": "Error al evaluar automáticamente."}
 
-@router.post("/submit", response_model=SubmissionResponse)
+@router.post(
+    "/submit",
+    response_model=SubmissionResponse,
+    summary="Enviar respuestas de evaluación",
+    description="Recibe las respuestas de un estudiante, las califica (automática o IA) y guarda los resultados.",
+)
 def submit_evaluation(payload: SubmissionRequest, db: Session = Depends(get_db)):
     total_score = 0.0
     detalles = []
@@ -496,7 +506,11 @@ def submit_evaluation(payload: SubmissionRequest, db: Session = Depends(get_db))
         detalles=detalles
     )
 
-@router.patch("/grades/{respuesta_id}")
+@router.patch(
+    "/grades/{respuesta_id}",
+    summary="Corregir nota (Profesor)",
+    description="Permite a un profesor sobrescribir la calificación cualitativa y feedback de una respuesta.",
+)
 def override_grade(respuesta_id: int, payload: GradeOverrideRequest, db: Session = Depends(get_db)):
     respuesta = db.query(models.RespuestaEstudiante).filter(models.RespuestaEstudiante.respuesta_id == respuesta_id).first()
     if not respuesta:
@@ -554,7 +568,12 @@ def _calculate_classroom_metrics(db: Session, aula_id: int) -> dict:
     
     return {"promedio": round(avg_score_20, 1), "participacion": round(participation_rate, 1)}
 
-@router.get("/dashboard/metrics", response_model=DashboardMetricsResponse)
+@router.get(
+    "/dashboard/metrics",
+    response_model=DashboardMetricsResponse,
+    summary="Obtener métricas del dashboard",
+    description="Devuelve métricas de rendimiento y participación, globales o filtradas por aula.",
+)
 def get_metrics(profesor_id: int, aula_id: Optional[int] = None, db: Session = Depends(get_db)):
     # 1. Total Students (Global or Filtered)
     q_students = db.query(func.count(models.Estudiante.estudiante_id)).join(models.Aula).filter(models.Aula.profesor_id == profesor_id)

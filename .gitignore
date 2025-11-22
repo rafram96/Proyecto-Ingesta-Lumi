@@ -88,3 +88,4 @@ temp/
 error.txt
 logs.txt
 data/
+__pycache__
