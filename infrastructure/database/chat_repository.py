@@ -192,7 +192,7 @@ def append_message(
         referencias_rag_jsonb=referencias_rag,
         latencia_ms=latencia_ms,
         num_chunks_utilizados=num_chunks_utilizados,
-        score_promedio_referencas=score_promedio_referencias,
+        score_promedio_referencias=score_promedio_referencias,
     )
     conversation.ultima_interaccion = datetime.utcnow()
 

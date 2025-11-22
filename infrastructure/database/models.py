@@ -302,7 +302,7 @@ class ChatMensaje(Base):
     referencias_rag_jsonb: Mapped[Optional[dict]] = mapped_column(JSONB, name="referencias_rag") # JSONB
     latencia_ms: Mapped[Optional[int]] = mapped_column(Integer, default=0)
     num_chunks_utilizados: Mapped[Optional[int]] = mapped_column(Integer, default=0)
-    score_promedio_referencas: Mapped[Optional[float]] = mapped_column(Float, default=0.0)
+    score_promedio_referencias: Mapped[Optional[float]] = mapped_column(Float, default=0.0)
 
     conversacion: Mapped["Conversacion"] = relationship("Conversacion", back_populates="mensajes")
     referencias_chunks: Mapped[List["Chunk"]] = relationship(

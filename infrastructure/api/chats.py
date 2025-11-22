@@ -70,7 +70,7 @@ class MessageResponse(BaseModel):
     referencias_rag: Optional[dict]
     latencia_ms: Optional[int]
     num_chunks_utilizados: Optional[int]
-    score_promedio_referencas: Optional[float]
+    score_promedio_referencias: Optional[float]
 
     @classmethod
     def from_model(cls, message: models.ChatMensaje) -> "MessageResponse":
@@ -84,7 +84,7 @@ class MessageResponse(BaseModel):
             referencias_rag=message.referencias_rag_jsonb,
             latencia_ms=message.latencia_ms,
             num_chunks_utilizados=message.num_chunks_utilizados,
-            score_promedio_referencas=message.score_promedio_referencas,
+            score_promedio_referencias=message.score_promedio_referencias,
         )
 
 
