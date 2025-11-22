@@ -328,6 +328,29 @@ def delete_conversation_route(
         # Asumimos que el modelo tiene cascade o que SQLAlchemy lo maneja
         db.delete(conv)
         db.commit()
-    except Exception as exc:
         db.rollback()
         _handle_repo_errors(exc)
+
+
+@router.post("/maintenance/fix-schema")
+def fix_chat_schema(db: Session = Depends(get_db)):
+    """
+    Endpoint temporal para corregir el esquema de la base de datos.
+    Agrega la columna 'score_promedio_referencias' si no existe.
+    """
+    from sqlalchemy import text
+    
+    schema = models.ENUM_SCHEMA
+    try:
+        # Usamos text() para ejecutar SQL crudo de manera segura
+        stmt = text(
+            f"ALTER TABLE {schema}.chatmensaje "
+            "ADD COLUMN IF NOT EXISTS score_promedio_referencias FLOAT DEFAULT 0.0"
+        )
+        db.execute(stmt)
+        db.commit()
+        return {"status": "success", "message": "Schema updated successfully"}
+    except Exception as exc:
+        db.rollback()
+        logger.error("Error updating schema", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Error updating schema: {str(exc)}")
