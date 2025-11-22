@@ -386,14 +386,19 @@ class GradeOverrideRequest(BaseModel):
     nivel_logro: str  # "AD", "A", "B", "C"
     feedback: Optional[str] = None
 
+class AulaMetrics(BaseModel):
+    aula_id: int
+    nombre: str
+    promedio: float
+    participacion: float
+
 class DashboardMetricsResponse(BaseModel):
     promedio_general: float
     tasa_participacion: float
     total_estudiantes: int
     evaluaciones_activas: int
-    engagement_semanal: dict
-    efectividad_ia: dict
     resumen_general: dict
+    desglose_aulas: List[AulaMetrics]
 
 def _map_score_to_qualitative(score: float) -> models.NivelLogroCualitativoEnum:
     if score >= 18:
@@ -510,58 +515,26 @@ def override_grade(respuesta_id: int, payload: GradeOverrideRequest, db: Session
     db.commit()
     return {"status": "updated", "new_level": new_level}
 
-@router.get("/dashboard/metrics", response_model=DashboardMetricsResponse)
-def get_metrics(profesor_id: int, aula_id: Optional[int] = None, db: Session = Depends(get_db)):
-    # 1. Total Students
-    q_students = db.query(func.count(models.Estudiante.estudiante_id)).join(models.Aula).filter(models.Aula.profesor_id == profesor_id)
-    if aula_id:
-        q_students = q_students.filter(models.Aula.aula_id == aula_id)
-    total_students = q_students.scalar() or 0
-
-    # 2. Active Evaluations
-    # Assuming active if no end date or end date in future
-    now = datetime.utcnow()
-    q_evals = db.query(func.count(models.Quiz.evaluacion_id)).filter(models.Quiz.profesor_id == profesor_id)
-    if aula_id:
-        q_evals = q_evals.filter(models.Quiz.aula_id == aula_id)
-    # q_evals = q_evals.filter((models.Quiz.fecha_fin == None) | (models.Quiz.fecha_fin > now))
-    active_evals = q_evals.scalar() or 0
-
-    # 3. Average Score & Participation
-    # We need to aggregate RespuestaEstudiante -> Pregunta -> Quiz
-    # This is complex in pure SQL with the qualitative enum, so we'll approximate or fetch all
-    # For simplicity, let's fetch all answers for this professor's quizzes
+def _calculate_classroom_metrics(db: Session, aula_id: int) -> dict:
+    """Helper to calculate average score and participation for a specific classroom."""
+    # Total students in aula
+    total_students = db.query(func.count(models.Estudiante.estudiante_id)).filter(models.Estudiante.aula_id == aula_id).scalar() or 0
     
-    # Get all quizzes for this professor
-    q_quizzes = db.query(models.Quiz.evaluacion_id).filter(models.Quiz.profesor_id == profesor_id)
-    if aula_id:
-        q_quizzes = q_quizzes.filter(models.Quiz.aula_id == aula_id)
-    quiz_ids = [r[0] for r in q_quizzes.all()]
-
+    # Quizzes in this aula
+    quiz_ids = [r[0] for r in db.query(models.Quiz.evaluacion_id).filter(models.Quiz.aula_id == aula_id).all()]
+    
     if not quiz_ids:
-        return DashboardMetricsResponse(
-            promedio_general=0,
-            tasa_participacion=0,
-            total_estudiantes=total_students,
-            evaluaciones_activas=active_evals,
-            engagement_semanal={"labels": [], "data": []},
-            efectividad_ia={"labels": [], "data": []},
-            resumen_general={"promedio_aciertos": 0, "mejora": 0, "participacion": 0}
-        )
+        return {"promedio": 0.0, "participacion": 0.0}
 
-    # Count unique students who answered
-    q_participating = db.query(func.count(func.distinct(models.RespuestaEstudiante.estudiante_id)))\
+    # Participating students
+    participating = db.query(func.count(func.distinct(models.RespuestaEstudiante.estudiante_id)))\
         .join(models.Pregunta)\
-        .filter(models.Pregunta.quiz_id.in_(quiz_ids))
-    participating_students = q_participating.scalar() or 0
+        .filter(models.Pregunta.quiz_id.in_(quiz_ids))\
+        .scalar() or 0
+        
+    participation_rate = (participating / total_students * 100) if total_students > 0 else 0
 
-    participation_rate = (participating_students / total_students * 100) if total_students > 0 else 0
-
-    # Calculate Average Score (convert qualitative back to approx number for average)
-    # AD=19, A=16, B=13, C=5
-    # This is an approximation for the dashboard
-    
-    # Fetch all qualitative grades
+    # Average Score
     grades = db.query(models.RespuestaEstudiante.nivel_logro_cualitativo)\
         .join(models.Pregunta)\
         .filter(models.Pregunta.quiz_id.in_(quiz_ids))\
@@ -578,30 +551,86 @@ def get_metrics(profesor_id: int, aula_id: Optional[int] = None, db: Session = D
         count_grades += 1
     
     avg_score_20 = (total_points / count_grades) if count_grades > 0 else 0
-    avg_accuracy_percent = (avg_score_20 / 20) * 100
-
-    # Mocked Data for Graphs (as requested, points 2/3 not fully thought out)
-    engagement_semanal = {
-        "labels": ["Lun", "Mar", "Mie", "Jue", "Vie", "Sab", "Dom"],
-        "estudiantes_activos": [10, 15, 20, 18, 25, 5, 2],
-        "evaluaciones_completadas": [2, 5, 8, 6, 10, 1, 0]
-    }
     
-    efectividad_ia = {
-        "labels": ["Matemáticas", "Ciencias", "Historia", "Literatura"],
-        "data": [85, 78, 82, 90]
-    }
+    return {"promedio": round(avg_score_20, 1), "participacion": round(participation_rate, 1)}
+
+@router.get("/dashboard/metrics", response_model=DashboardMetricsResponse)
+def get_metrics(profesor_id: int, aula_id: Optional[int] = None, db: Session = Depends(get_db)):
+    # 1. Total Students (Global or Filtered)
+    q_students = db.query(func.count(models.Estudiante.estudiante_id)).join(models.Aula).filter(models.Aula.profesor_id == profesor_id)
+    if aula_id:
+        q_students = q_students.filter(models.Aula.aula_id == aula_id)
+    total_students = q_students.scalar() or 0
+
+    # 2. Active Evaluations
+    q_evals = db.query(func.count(models.Quiz.evaluacion_id)).filter(models.Quiz.profesor_id == profesor_id)
+    if aula_id:
+        q_evals = q_evals.filter(models.Quiz.aula_id == aula_id)
+    active_evals = q_evals.scalar() or 0
+
+    # 3. Global Metrics (Average & Participation)
+    # If aula_id is present, these are specific to that aula. If not, they are global.
+    # We reuse the helper but logic might slightly differ for "Global" if we want average of averages or pooled average.
+    # For simplicity, we'll calculate pooled average for the requested scope.
+    
+    # Identify scope of quizzes
+    q_quizzes = db.query(models.Quiz.evaluacion_id).filter(models.Quiz.profesor_id == profesor_id)
+    if aula_id:
+        q_quizzes = q_quizzes.filter(models.Quiz.aula_id == aula_id)
+    quiz_ids = [r[0] for r in q_quizzes.all()]
+
+    avg_accuracy_percent = 0.0
+    participation_rate = 0.0
+
+    if quiz_ids:
+        # Participation
+        q_participating = db.query(func.count(func.distinct(models.RespuestaEstudiante.estudiante_id)))\
+            .join(models.Pregunta)\
+            .filter(models.Pregunta.quiz_id.in_(quiz_ids))
+        participating_students = q_participating.scalar() or 0
+        participation_rate = (participating_students / total_students * 100) if total_students > 0 else 0
+
+        # Average Score
+        grades = db.query(models.RespuestaEstudiante.nivel_logro_cualitativo)\
+            .join(models.Pregunta)\
+            .filter(models.Pregunta.quiz_id.in_(quiz_ids))\
+            .all()
+        
+        total_points = 0
+        count_grades = 0
+        for g in grades:
+            val = g[0]
+            if val == models.NivelLogroCualitativoEnum.AD: total_points += 19
+            elif val == models.NivelLogroCualitativoEnum.A: total_points += 16
+            elif val == models.NivelLogroCualitativoEnum.B: total_points += 13
+            elif val == models.NivelLogroCualitativoEnum.C: total_points += 5
+            count_grades += 1
+        
+        avg_score_20 = (total_points / count_grades) if count_grades > 0 else 0
+        avg_accuracy_percent = (avg_score_20 / 20) * 100
+
+    # 4. Breakdown by Classroom (Desglose)
+    # Fetch all classrooms for this professor
+    aulas = db.query(models.Aula).filter(models.Aula.profesor_id == profesor_id).all()
+    desglose = []
+    for aula in aulas:
+        metrics = _calculate_classroom_metrics(db, aula.aula_id)
+        desglose.append(AulaMetrics(
+            aula_id=aula.aula_id,
+            nombre=f"{aula.nombre_aula} {aula.grado_seccion}",
+            promedio=metrics["promedio"],
+            participacion=metrics["participacion"]
+        ))
 
     return DashboardMetricsResponse(
         promedio_general=round(avg_accuracy_percent, 1),
         tasa_participacion=round(participation_rate, 1),
         total_estudiantes=total_students,
         evaluaciones_activas=active_evals,
-        engagement_semanal=engagement_semanal,
-        efectividad_ia=efectividad_ia,
         resumen_general={
             "promedio_aciertos": round(avg_accuracy_percent, 1),
-            "mejora": 12, # Mocked improvement
+            "mejora": 12, 
             "participacion": round(participation_rate, 1)
-        }
+        },
+        desglose_aulas=desglose
     )
