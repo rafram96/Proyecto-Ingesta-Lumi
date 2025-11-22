@@ -1,4 +1,5 @@
 stages:
+stages:
   - build-test
   - docker-build
   - deploy
@@ -6,9 +7,7 @@ stages:
 
 variables:
   API_IMAGE: "$CI_REGISTRY_IMAGE/api:latest"
-  WORKER_IMAGE: "$CI_REGISTRY_IMAGE/worker:latest"
   API_CONTAINER_NAME: "grupo3-rag-api"
-  WORKER_CONTAINER_NAME: "grupo3-rag-worker"
 
 cache:
   key: "$CI_COMMIT_REF_SLUG-python"
@@ -69,10 +68,6 @@ docker-build:
     - docker build --target api_runner -t $API_IMAGE .
     - docker push $API_IMAGE
     
-    # Worker
-    - docker build --target worker_runner -t $WORKER_IMAGE .
-    - docker push $WORKER_IMAGE
-    
     - echo "✅ Imágenes construidas"
   timeout: 30m
   only:
@@ -114,8 +109,6 @@ deploy:
     - echo "=== Deteniendo contenedores antiguos ==="
     - docker stop $API_CONTAINER_NAME || true
     - docker rm $API_CONTAINER_NAME || true
-    - docker stop $WORKER_CONTAINER_NAME || true
-    - docker rm $WORKER_CONTAINER_NAME || true
     
     # ESTRATEGIA HÍBRIDA: Variables CI + .env.local como respaldo
     - echo "=== Desplegando API (estrategia híbrida variables) ==="
@@ -134,17 +127,6 @@ deploy:
     - echo "=== [DEBUG] Verificando variables dentro del contenedor API ==="
     - docker exec $API_CONTAINER_NAME env | grep GEMINI || echo "❌ GEMINI_API_KEY no llegó al contenedor"
     - docker exec $API_CONTAINER_NAME env | grep RAG_LLM_MODEL || echo "❌ RAG_LLM_MODEL no llegó al contenedor"
-    
-    # DESPLIEGUE DEL WORKER CON LA MISMA ESTRATEGIA
-    - echo "=== Desplegando Worker ==="
-    - if [ -n "$GEMINI_API_KEY" ] && [ -n "$RAG_LLM_MODEL" ]; then
-        docker run -d --name $WORKER_CONTAINER_NAME --network rag_network -e GEMINI_API_KEY="$GEMINI_API_KEY" -e RAG_LLM_MODEL="$RAG_LLM_MODEL" --restart unless-stopped $WORKER_IMAGE;
-      elif [ -f .env.local ]; then
-        docker run -d --name $WORKER_CONTAINER_NAME --network rag_network --env-file .env.local --restart unless-stopped $WORKER_IMAGE;
-      else
-        echo "❌ ERROR No hay variables para el worker";
-        exit 1;
-      fi
     
     - echo "✅ Despliegue completado"
     - docker ps
@@ -194,25 +176,6 @@ verify:
         exit 1
       fi
 
-    # --- Verificación de Otros Servicios ---
-    - 'echo "--- Verificando estado de otros contenedores ---"'
-    - |
-      if docker ps --filter "name=^/${WORKER_CONTAINER_NAME}$" --filter "status=running" | grep -q .; then
-        echo "✅ Contenedor Worker está corriendo."
-        echo "Verificando logs del Worker (últimas 50 líneas):"
-        docker logs $WORKER_CONTAINER_NAME --tail 50
-        echo "Verificando si Celery está listo..."
-        if docker logs $WORKER_CONTAINER_NAME --tail 50 | grep -q "celery@.*ready"; then
-          echo "✅ Worker Celery está listo."
-        else
-          echo "⚠️ ADVERTENCIA: Worker está corriendo pero Celery no reporta 'ready'. Revisa logs."
-        fi
-      else
-        echo "❌ ERROR: Worker no está corriendo."
-        echo "Mostrando logs del Worker (últimas 100 líneas):"
-        docker logs $WORKER_CONTAINER_NAME --tail 100 2>&1 || echo "No se pudieron obtener logs del Worker."
-        exit 1
-      fi
     - 'echo "✅ Verificación completada. Todos los servicios principales están corriendo."'
   rules:
     - if: $CI_COMMIT_BRANCH == "main"

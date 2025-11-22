@@ -24,7 +24,6 @@ from sqlalchemy.orm import (
 from sqlalchemy.dialects.postgresql import (
     UUID, 
     JSONB
-    # ❌ NO Identity aquí
 )
 from pgvector.sqlalchemy import Vector
 from datetime import datetime
