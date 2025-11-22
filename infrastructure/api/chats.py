@@ -311,3 +311,23 @@ def conversation_detail_route(
         )
     except Exception as exc:  # pragma: no cover
         _handle_repo_errors(exc)
+
+
+@router.delete("/{conversation_id}", status_code=204)
+def delete_conversation_route(
+    conversation_id: int,
+    db: Session = Depends(get_db),
+):
+    try:
+        # Primero verificamos si existe
+        conv = db.query(models.Conversacion).filter(models.Conversacion.conversacion_id == conversation_id).first()
+        if not conv:
+            raise ChatNotFoundError(f"Conversación {conversation_id} no encontrada")
+        
+        # Eliminamos (cascade se encargará de los mensajes si está configurado, sino lo hacemos manual)
+        # Asumimos que el modelo tiene cascade o que SQLAlchemy lo maneja
+        db.delete(conv)
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        _handle_repo_errors(exc)

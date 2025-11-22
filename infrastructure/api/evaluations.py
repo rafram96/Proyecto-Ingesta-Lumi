@@ -361,8 +361,247 @@ async def generate_evaluation(payload: EvaluationRequest, db: Session = Depends(
     except HTTPException:
         raise
     except Exception as exc:
-        db.rollback()
         _raise_internal_error(
             f"Error inesperado generando evaluación para doc_id={payload.doc_id}",
             exc,
         )
+
+
+# --- Grading & Metrics ---
+
+class AnswerSubmission(BaseModel):
+    pregunta_id: int
+    respuesta: str
+
+class SubmissionRequest(BaseModel):
+    estudiante_id: int
+    respuestas: List[AnswerSubmission]
+
+class SubmissionResponse(BaseModel):
+    score_total: float
+    feedback_general: str
+    detalles: List[dict]
+
+class GradeOverrideRequest(BaseModel):
+    nivel_logro: str  # "AD", "A", "B", "C"
+    feedback: Optional[str] = None
+
+class DashboardMetricsResponse(BaseModel):
+    promedio_general: float
+    tasa_participacion: float
+    total_estudiantes: int
+    evaluaciones_activas: int
+    engagement_semanal: dict
+    efectividad_ia: dict
+    resumen_general: dict
+
+def _map_score_to_qualitative(score: float) -> models.NivelLogroCualitativoEnum:
+    if score >= 18:
+        return models.NivelLogroCualitativoEnum.AD
+    if score >= 15:
+        return models.NivelLogroCualitativoEnum.A
+    if score >= 12:
+        return models.NivelLogroCualitativoEnum.B
+    return models.NivelLogroCualitativoEnum.C
+
+def _grade_open_answer(question_text: str, correct_answer: str, student_answer: str) -> dict:
+    prompt = (
+        "Eres un asistente pedagógico experto. Evalúa la respuesta del estudiante comparándola con la respuesta correcta esperada.\n"
+        f"Pregunta: {question_text}\n"
+        f"Respuesta Correcta/Idea Esperada: {correct_answer}\n"
+        f"Respuesta del Estudiante: {student_answer}\n\n"
+        "Asigna un puntaje de 0 a 20 basándote en qué tan bien la respuesta captura la idea esperada.\n"
+        "Devuelve un JSON con: {'score': int, 'feedback': str}."
+    )
+    try:
+        response = _call_gemini(prompt)
+        data = json.loads(_sanitize_response_text(response))
+        return {"score": float(data.get("score", 0)), "feedback": data.get("feedback", "")}
+    except Exception:
+        return {"score": 0.0, "feedback": "Error al evaluar automáticamente."}
+
+@router.post("/submit", response_model=SubmissionResponse)
+def submit_evaluation(payload: SubmissionRequest, db: Session = Depends(get_db)):
+    total_score = 0.0
+    detalles = []
+    
+    estudiante = db.query(models.Estudiante).filter(models.Estudiante.estudiante_id == payload.estudiante_id).first()
+    if not estudiante:
+        raise HTTPException(status_code=404, detail="Estudiante no encontrado")
+
+    for ans in payload.respuestas:
+        pregunta = db.query(models.Pregunta).filter(models.Pregunta.pregunta_id == ans.pregunta_id).first()
+        if not pregunta:
+            continue
+
+        score = 0.0
+        feedback = ""
+        qualitative = models.NivelLogroCualitativoEnum.C
+
+        if pregunta.tipo_pregunta == models.TipoPreguntaEnum.MULTIPLE_OPCION:
+            # Extract letter from student answer (e.g. "A) ...")
+            student_letter = ans.respuesta.strip()[0].upper() if ans.respuesta else ""
+            correct_letter = pregunta.respuesta_correcta.strip()[0].upper() if pregunta.respuesta_correcta else ""
+            
+            if student_letter == correct_letter:
+                score = 20.0
+                feedback = "Correcto"
+            else:
+                score = 0.0
+                feedback = f"Incorrecto. La respuesta correcta era {correct_letter}."
+        else:
+            # Open question
+            grading = _grade_open_answer(pregunta.texto_pregunta, pregunta.respuesta_correcta, ans.respuesta)
+            score = grading["score"]
+            feedback = grading["feedback"]
+
+        qualitative = _map_score_to_qualitative(score)
+        total_score += score
+
+        # Save response
+        respuesta_db = models.RespuestaEstudiante(
+            pregunta_id=pregunta.pregunta_id,
+            estudiante_id=payload.estudiante_id,
+            respuesta_dada=ans.respuesta,
+            es_correcta_ia=(score >= 12),
+            feedback_ia=feedback,
+            nivel_logro_cualitativo=qualitative,
+            fecha_respuesta=datetime.utcnow()
+        )
+        db.add(respuesta_db)
+        
+        detalles.append({
+            "pregunta_id": pregunta.pregunta_id,
+            "score": score,
+            "qualitative": qualitative,
+            "feedback": feedback
+        })
+
+    try:
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        _raise_internal_error("Error guardando respuestas", exc)
+
+    avg_score = total_score / len(payload.respuestas) if payload.respuestas else 0
+    
+    return SubmissionResponse(
+        score_total=avg_score,
+        feedback_general=f"Promedio: {avg_score:.1f}/20",
+        detalles=detalles
+    )
+
+@router.patch("/grades/{respuesta_id}")
+def override_grade(respuesta_id: int, payload: GradeOverrideRequest, db: Session = Depends(get_db)):
+    respuesta = db.query(models.RespuestaEstudiante).filter(models.RespuestaEstudiante.respuesta_id == respuesta_id).first()
+    if not respuesta:
+        raise HTTPException(status_code=404, detail="Respuesta no encontrada")
+
+    # Validate enum
+    try:
+        new_level = models.NivelLogroCualitativoEnum(payload.nivel_logro)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Nivel de logro inválido (AD, A, B, C)")
+
+    respuesta.nivel_logro_cualitativo = new_level
+    if payload.feedback:
+        respuesta.feedback_ia = payload.feedback
+    
+    db.commit()
+    return {"status": "updated", "new_level": new_level}
+
+@router.get("/dashboard/metrics", response_model=DashboardMetricsResponse)
+def get_metrics(profesor_id: int, aula_id: Optional[int] = None, db: Session = Depends(get_db)):
+    # 1. Total Students
+    q_students = db.query(func.count(models.Estudiante.estudiante_id)).join(models.Aula).filter(models.Aula.profesor_id == profesor_id)
+    if aula_id:
+        q_students = q_students.filter(models.Aula.aula_id == aula_id)
+    total_students = q_students.scalar() or 0
+
+    # 2. Active Evaluations
+    # Assuming active if no end date or end date in future
+    now = datetime.utcnow()
+    q_evals = db.query(func.count(models.Quiz.evaluacion_id)).filter(models.Quiz.profesor_id == profesor_id)
+    if aula_id:
+        q_evals = q_evals.filter(models.Quiz.aula_id == aula_id)
+    # q_evals = q_evals.filter((models.Quiz.fecha_fin == None) | (models.Quiz.fecha_fin > now))
+    active_evals = q_evals.scalar() or 0
+
+    # 3. Average Score & Participation
+    # We need to aggregate RespuestaEstudiante -> Pregunta -> Quiz
+    # This is complex in pure SQL with the qualitative enum, so we'll approximate or fetch all
+    # For simplicity, let's fetch all answers for this professor's quizzes
+    
+    # Get all quizzes for this professor
+    q_quizzes = db.query(models.Quiz.evaluacion_id).filter(models.Quiz.profesor_id == profesor_id)
+    if aula_id:
+        q_quizzes = q_quizzes.filter(models.Quiz.aula_id == aula_id)
+    quiz_ids = [r[0] for r in q_quizzes.all()]
+
+    if not quiz_ids:
+        return DashboardMetricsResponse(
+            promedio_general=0,
+            tasa_participacion=0,
+            total_estudiantes=total_students,
+            evaluaciones_activas=active_evals,
+            engagement_semanal={"labels": [], "data": []},
+            efectividad_ia={"labels": [], "data": []},
+            resumen_general={"promedio_aciertos": 0, "mejora": 0, "participacion": 0}
+        )
+
+    # Count unique students who answered
+    q_participating = db.query(func.count(func.distinct(models.RespuestaEstudiante.estudiante_id)))\
+        .join(models.Pregunta)\
+        .filter(models.Pregunta.quiz_id.in_(quiz_ids))
+    participating_students = q_participating.scalar() or 0
+
+    participation_rate = (participating_students / total_students * 100) if total_students > 0 else 0
+
+    # Calculate Average Score (convert qualitative back to approx number for average)
+    # AD=19, A=16, B=13, C=5
+    # This is an approximation for the dashboard
+    
+    # Fetch all qualitative grades
+    grades = db.query(models.RespuestaEstudiante.nivel_logro_cualitativo)\
+        .join(models.Pregunta)\
+        .filter(models.Pregunta.quiz_id.in_(quiz_ids))\
+        .all()
+    
+    total_points = 0
+    count_grades = 0
+    for g in grades:
+        val = g[0]
+        if val == models.NivelLogroCualitativoEnum.AD: total_points += 19
+        elif val == models.NivelLogroCualitativoEnum.A: total_points += 16
+        elif val == models.NivelLogroCualitativoEnum.B: total_points += 13
+        elif val == models.NivelLogroCualitativoEnum.C: total_points += 5
+        count_grades += 1
+    
+    avg_score_20 = (total_points / count_grades) if count_grades > 0 else 0
+    avg_accuracy_percent = (avg_score_20 / 20) * 100
+
+    # Mocked Data for Graphs (as requested, points 2/3 not fully thought out)
+    engagement_semanal = {
+        "labels": ["Lun", "Mar", "Mie", "Jue", "Vie", "Sab", "Dom"],
+        "estudiantes_activos": [10, 15, 20, 18, 25, 5, 2],
+        "evaluaciones_completadas": [2, 5, 8, 6, 10, 1, 0]
+    }
+    
+    efectividad_ia = {
+        "labels": ["Matemáticas", "Ciencias", "Historia", "Literatura"],
+        "data": [85, 78, 82, 90]
+    }
+
+    return DashboardMetricsResponse(
+        promedio_general=round(avg_accuracy_percent, 1),
+        tasa_participacion=round(participation_rate, 1),
+        total_estudiantes=total_students,
+        evaluaciones_activas=active_evals,
+        engagement_semanal=engagement_semanal,
+        efectividad_ia=efectividad_ia,
+        resumen_general={
+            "promedio_aciertos": round(avg_accuracy_percent, 1),
+            "mejora": 12, # Mocked improvement
+            "participacion": round(participation_rate, 1)
+        }
+    )

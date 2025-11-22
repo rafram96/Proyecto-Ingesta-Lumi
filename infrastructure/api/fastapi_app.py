@@ -72,8 +72,6 @@ class DBTablePreview(BaseModel):
 
 
 
-
-
 class UserStudentLink(BaseModel):
     schema: str
     usuario: Dict[str, Any]
