@@ -411,6 +411,46 @@ def fix_enums_schema(db: Session = Depends(get_db)):
 
     return {"schema_target": target_schema, "results": results}
 
+
+@router.post("/maintenance/fix-columns")
+def fix_columns(db: Session = Depends(get_db)):
+    target_schema = DEFAULT_DB_SCHEMA.strip() or "group3_schema"
+    schema_quoted = _quote_identifier(target_schema)
+    
+    results = []
+    
+    # Fix tipo_pregunta
+    try:
+        stmt = text(
+            f"ALTER TABLE {schema_quoted}.pregunta "
+            f"ALTER COLUMN tipo_pregunta TYPE {schema_quoted}.tipopreguntaenum "
+            f"USING tipo_pregunta::text::{schema_quoted}.tipopreguntaenum"
+        )
+        db.execute(stmt)
+        results.append({"column": "tipo_pregunta", "status": "fixed"})
+    except Exception as exc:
+        results.append({"column": "tipo_pregunta", "status": "error", "detail": str(exc)})
+
+    # Fix nivel_comprension
+    try:
+        stmt = text(
+            f"ALTER TABLE {schema_quoted}.pregunta "
+            f"ALTER COLUMN nivel_comprension TYPE {schema_quoted}.nivelcomprensionenum "
+            f"USING nivel_comprension::text::{schema_quoted}.nivelcomprensionenum"
+        )
+        db.execute(stmt)
+        results.append({"column": "nivel_comprension", "status": "fixed"})
+    except Exception as exc:
+        results.append({"column": "nivel_comprension", "status": "error", "detail": str(exc)})
+
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise HTTPException(status_code=500, detail="No se pudieron aplicar los cambios de columna")
+
+    return {"schema": target_schema, "results": results}
+
 @router.post("/", response_model=EvaluationResponse)
 async def generate_evaluation(payload: EvaluationRequest, db: Session = Depends(get_db)):
     if payload.num_questions <= 0:
