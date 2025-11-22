@@ -250,18 +250,6 @@ def _raise_internal_error(context: str, exc: Exception) -> None:
     raise HTTPException(status_code=500, detail=message)
 
 
-def _friendly_db_error(exc: Exception) -> Optional[str]:
-    text = str(exc).lower()
-    if "tipopreguntaenum" in text or "nivelcomprensionenum" in text:
-        return (
-            "La base de datos no tiene creados los tipos enumerados requeridos (tipopreguntaenum o nivelcomprensionenum). "
-            "Ejecuta las migraciones/sql del esquema o crea los tipos enum manualmente antes de generar evaluaciones."
-        )
-    if "undefinedobject" in exc.__class__.__name__.lower():
-        return "La base de datos devolvió UndefinedObject. Verifica que el esquema y tipos personalizados existan."
-    return None
-
-
 def _quote_identifier(name: str) -> str:
     if not name:
         raise HTTPException(status_code=400, detail="Nombre de esquema/tipo inválido")
