@@ -71,21 +71,7 @@ class DBTablePreview(BaseModel):
     data: List[dict]
 
 
-class SchemaComplianceResponse(BaseModel):
-    status: str
-    schema: str
-    table: str
-    column_profesor_id_present: bool
-    compliance: bool
-    detail: Optional[str] = None
 
-
-class EmbeddingFixResponse(BaseModel):
-    status: str
-    schema: str
-    table: str
-    column: str
-    detail: str
 
 
 class UserStudentLink(BaseModel):
@@ -289,116 +275,7 @@ async def db_table_preview(
     return preview
 
 
-@router.get("/health/db/document-schema", response_model=SchemaComplianceResponse)
-async def db_document_schema_check():
-    def _check_schema():
-        target_schema = _resolve_schema_with_tables([
-            "documentotexto"
-        ], preferred=DEFAULT_DB_SCHEMA)
-        insp = inspect(engine)
-        columns = [col["name"] for col in insp.get_columns("documentotexto", schema=target_schema)]
-        column_present = "profesor_id" in columns
-        return SchemaComplianceResponse(
-            status="ok",
-            schema=target_schema,
-            table="documentotexto",
-            column_profesor_id_present=column_present,
-            compliance=not column_present,
-            detail=(
-                "La columna 'profesor_id' aún existe en documentotexto"
-                if column_present
-                else "El esquema está actualizado y no depende de profesor_id"
-            ),
-        )
 
-    try:
-        return await asyncio.to_thread(_check_schema)
-    except ValueError as exc:
-        raise HTTPException(status_code=503, detail=str(exc))
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Verificación de esquema falló: {exc}")
-
-
-@router.post("/health/db/document-schema/fix", response_model=SchemaComplianceResponse)
-async def fix_document_schema():
-    def _repair():
-        target_schema = _resolve_schema_with_tables(
-            ["documentotexto"],
-            preferred=DEFAULT_DB_SCHEMA,
-        )
-        with engine.begin() as connection:
-            connection.execute(
-                text(
-                    f'ALTER TABLE "{target_schema}"."documentotexto" DROP COLUMN IF EXISTS profesor_id'
-                )
-            )
-        return {
-            "schema": target_schema,
-            "table": "documentotexto",
-        }
-
-    try:
-        metadata = await asyncio.to_thread(_repair)
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"No se pudo actualizar el esquema: {exc}")
-
-    response = SchemaComplianceResponse(
-        status="ok",
-        schema=metadata["schema"],
-        table=metadata["table"],
-        column_profesor_id_present=False,
-        compliance=True,
-        detail="Profesor_id eliminado exitosamente",
-    )
-    return response
-
-
-@router.post("/health/db/chunk-embedding/fix", response_model=EmbeddingFixResponse)
-async def fix_chunk_embedding():
-    def _repair_embedding():
-        target_schema = _resolve_schema_with_tables(
-            ["chunktexto"],
-            preferred=DEFAULT_DB_SCHEMA,
-        )
-        column = "embedding"
-        temp_column = "embedding_temp"
-        with engine.begin() as connection:
-            connection.execute(
-                text(
-                    f'ALTER TABLE "{target_schema}"."chunktexto" '
-                    f'ADD COLUMN IF NOT EXISTS "{temp_column}" vector(768)'
-                )
-            )
-            connection.execute(
-                text(
-                    f'ALTER TABLE "{target_schema}"."chunktexto" '
-                    f'DROP COLUMN "{column}"'
-                )
-            )
-            connection.execute(
-                text(
-                    f'ALTER TABLE "{target_schema}"."chunktexto" '
-                    f'RENAME COLUMN "{temp_column}" TO "{column}"'
-                )
-            )
-        return {
-            "schema": target_schema,
-            "table": "chunktexto",
-            "column": column,
-        }
-
-    try:
-        metadata = await asyncio.to_thread(_repair_embedding)
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"No se pudo corregir la columna embedding: {exc}")
-
-    return EmbeddingFixResponse(
-        status="ok",
-        schema=metadata["schema"],
-        table=metadata["table"],
-        column=metadata["column"],
-        detail="La columna embedding ahora usa vector(768)",
-    )
 
 @router.get("/health/db/student-lookup", response_model=UserStudentLink)
 async def db_student_lookup(
