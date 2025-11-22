@@ -8,6 +8,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 import logging
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
+import asyncio
+from infrastructure.services import llm_service
 
 from infrastructure.database.database import get_db
 from infrastructure.database import models
@@ -237,7 +239,7 @@ def student_conversation_detail_route(
     summary="Enviar mensaje (Estudiante)",
     description="Agrega un mensaje del estudiante a la conversación.",
 )
-def student_append_message_route(
+async def student_append_message_route(
     student_id: int,
     conversation_id: int,
     payload: MessageCreateRequest,
@@ -249,7 +251,9 @@ def student_append_message_route(
             student_id=student_id,
             conversation_id=conversation_id,
         )
-        message = append_message(
+        
+        # 1. Guardar mensaje del estudiante
+        student_msg = append_message(
             db,
             conversation_id=conversation_id,
             remitente=payload.remitente,
@@ -260,7 +264,65 @@ def student_append_message_route(
             num_chunks_utilizados=payload.num_chunks_utilizados,
             score_promedio_referencias=payload.score_promedio_referencias,
         )
-        return MessageResponse.from_model(message)
+
+        # 2. Generar respuesta del bot (RAG)
+        try:
+            # A. Generar embedding de la consulta
+            query_embedding = await llm_service.embed_text(payload.texto)
+            
+            # B. Buscar chunks relevantes (RAG)
+            # Nota: Buscamos en todos los documentos por ahora. Idealmente filtrar por aula/curso.
+            relevant_chunks = []
+            context_text = ""
+            if query_embedding:
+                # Usamos cosine distance de pgvector
+                chunks = (
+                    db.query(models.Chunk)
+                    .filter(models.Chunk.embedding.is_not(None))
+                    .order_by(models.Chunk.embedding.cosine_distance(query_embedding))
+                    .limit(3)
+                    .all()
+                )
+                
+                relevant_chunks = [
+                    {
+                        "chunk_id": c.chunk_id,
+                        "texto": c.texto_contenido,
+                        "documento_id": c.documento_id
+                    }
+                    for c in chunks
+                ]
+                context_text = "\n\n".join([c.texto_contenido for c in chunks])
+
+            # C. Construir prompt
+            system_prompt = (
+                "Eres Lumi, un asistente educativo amigable y servicial para estudiantes."
+                "Responde a la pregunta del estudiante basándote en el siguiente contexto si es relevante."
+                "Si el contexto no es relevante, usa tu conocimiento general pero sé útil."
+                "Sé conciso y motivador."
+            )
+            full_prompt = f"{system_prompt}\n\nContexto:\n{context_text}\n\nPregunta Estudiante: {payload.texto}"
+
+            # D. Llamar al LLM
+            bot_reply_text = await llm_service.generate_response(full_prompt)
+
+            # E. Guardar respuesta del bot
+            append_message(
+                db,
+                conversation_id=conversation_id,
+                remitente=models.RemitenteEnum.LUMI,
+                texto=bot_reply_text,
+                referencias_rag={"chunks": [c["chunk_id"] for c in relevant_chunks]},
+                tokens_consumidos_llm=0, # TODO: Calcular tokens reales
+            )
+            
+        except Exception as e:
+            logger.error(f"Error generando respuesta del bot: {e}")
+            # No fallamos el request original, solo logueamos el error. 
+            # El usuario verá su mensaje pero no la respuesta.
+            pass
+
+        return MessageResponse.from_model(student_msg)
     except Exception as exc:  # pragma: no cover
         _handle_repo_errors(exc)
 
