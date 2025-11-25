@@ -60,6 +60,7 @@ def _available_sections(rows) -> List[str]:
 
 
 class QuestionPayload(BaseModel):
+    pregunta_id: Optional[int] = None
     enunciado: str
     tipo: str
     nivel: Optional[str] = None
