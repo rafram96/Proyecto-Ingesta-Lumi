@@ -290,6 +290,77 @@ def list_evaluations(
         ))
     return results
 
+
+class QuestionDetail(QuestionPayload):
+    pregunta_id: int
+
+
+class EvaluationDetailResponse(BaseModel):
+    evaluacion_id: int
+    titulo: str
+    profesor_id: int
+    aula_id: int
+    nombre_aula: str
+    fecha_creacion: datetime
+    preguntas: List[QuestionDetail]
+
+
+@router.get(
+    "/{evaluacion_id}",
+    response_model=EvaluationDetailResponse,
+    summary="Obtener evaluación por ID",
+    description="Retorna todos los detalles de una evaluación, incluyendo sus preguntas y respuestas esperadas."
+)
+def get_evaluation_by_id(evaluacion_id: int, db: Session = Depends(get_db)):
+    quiz = (
+        db.query(models.Quiz)
+        .join(models.Aula)
+        .filter(models.Quiz.evaluacion_id == evaluacion_id)
+        .first()
+    )
+    if not quiz:
+        raise HTTPException(status_code=404, detail="Evaluación no encontrada")
+
+    # Fetch questions
+    questions_db = (
+        db.query(models.Pregunta)
+        .filter(models.Pregunta.quiz_id == evaluacion_id)
+        .order_by(models.Pregunta.pregunta_id)
+        .all()
+    )
+
+    mapped_questions = []
+    for q in questions_db:
+        # Convert options dict back to list if present
+        options_list = []
+        if q.opciones_respuesta:
+            # Assuming keys are A, B, C... sort by key and take values
+            sorted_items = sorted(q.opciones_respuesta.items(), key=lambda x: x[0])
+            options_list = [val for _, val in sorted_items]
+
+        mapped_questions.append(
+            QuestionDetail(
+                pregunta_id=q.pregunta_id,
+                enunciado=q.texto_pregunta,
+                tipo=q.tipo_pregunta.value if hasattr(q.tipo_pregunta, "value") else q.tipo_pregunta,
+                nivel=q.nivel_comprension.value if hasattr(q.nivel_comprension, "value") else q.nivel_comprension,
+                opciones=options_list if options_list else None,
+                respuesta_correcta=q.respuesta_correcta,
+                competencia=q.competencia_evaluada,
+                desempeno=q.desempeno_evaluado,
+            )
+        )
+
+    return EvaluationDetailResponse(
+        evaluacion_id=quiz.evaluacion_id,
+        titulo=quiz.titulo,
+        profesor_id=quiz.profesor_id,
+        aula_id=quiz.aula_id,
+        nombre_aula=f"{quiz.aula.nombre_aula} {quiz.aula.grado_seccion}",
+        fecha_creacion=quiz.fecha_creacion,
+        preguntas=mapped_questions,
+    )
+
 @router.delete(
     "/{evaluacion_id}",
     status_code=204,
