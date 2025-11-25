@@ -242,7 +242,9 @@ def _call_gemini(prompt: str) -> str:
 
 def _raise_internal_error(context: str, exc: Exception) -> None:
     logger.exception("%s: %s", context, exc)
-    message = _friendly_db_error(exc) or f"{context}. Detalle técnico: {exc}"
+    # message = _friendly_db_error(exc) or f"{context}. Detalle técnico: {exc}"
+    # FORCE RAW ERROR FOR DEBUGGING
+    message = f"{context}. RAW ERROR: {exc}"
     raise HTTPException(status_code=500, detail=message)
 
 
