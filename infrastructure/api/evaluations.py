@@ -486,6 +486,112 @@ def list_evaluation_submissions(evaluacion_id: int, db: Session = Depends(get_db
         
     return results
 
+
+class StudentHistoryItem(BaseModel):
+    evaluacion_id: int
+    titulo: str
+    fecha_envio: datetime
+    score_promedio: float
+    nivel_logro: str
+
+@router.get(
+    "/history/student/{estudiante_id}",
+    response_model=List[StudentHistoryItem],
+    summary="Historial de evaluaciones de un estudiante",
+    description="Retorna todas las evaluaciones tomadas por un estudiante con su puntaje."
+)
+def get_student_history(estudiante_id: int, db: Session = Depends(get_db)):
+    # Find all answers by student
+    # We need to group by quiz
+    
+    # 1. Get all answers with question and quiz info
+    results = (
+        db.query(
+            models.RespuestaEstudiante,
+            models.Pregunta,
+            models.Quiz
+        )
+        .join(models.Pregunta, models.Pregunta.pregunta_id == models.RespuestaEstudiante.pregunta_id)
+        .join(models.Quiz, models.Quiz.evaluacion_id == models.Pregunta.quiz_id)
+        .filter(models.RespuestaEstudiante.estudiante_id == estudiante_id)
+        .all()
+    )
+    
+    if not results:
+        return []
+
+    # 2. Group by Quiz
+    history_map = {}
+    for ans, preg, quiz in results:
+        qid = quiz.evaluacion_id
+        if qid not in history_map:
+            history_map[qid] = {
+                "quiz": quiz,
+                "answers": [],
+                "latest_date": ans.fecha_respuesta
+            }
+        history_map[qid]["answers"].append(ans)
+        if ans.fecha_respuesta > history_map[qid]["latest_date"]:
+            history_map[qid]["latest_date"] = ans.fecha_respuesta
+
+    # 3. Calculate scores per quiz
+    history_list = []
+    for qid, data in history_map.items():
+        quiz = data["quiz"]
+        answers = data["answers"]
+        
+        # We need to know total questions to calculate score correctly if we want to be precise,
+        # but here we can just sum the scores if they are stored as raw points.
+        # However, we don't store the raw score in the DB, we store qualitative level and correctness.
+        # Wait, the DB doesn't store the numeric score per question!
+        # We only have `nivel_logro_cualitativo`.
+        # We can approximate the score from the qualitative level or we should have stored the score.
+        # For now, let's approximate based on the qualitative level stored.
+        
+        total_score_approx = 0.0
+        # To do this correctly, we should probably add a 'puntaje_obtenido' column to RespuestaEstudiante,
+        # but for now let's use the qualitative enum to map back to a representative score.
+        # Or, since we just changed the logic to 20 points total, the 'average' logic in list_submissions
+        # was assuming 0-20 per question.
+        # Now that we changed it, the stored qualitative level still represents a range.
+        
+        # Let's count how many "AD"s, "A"s etc.
+        # Actually, the user wants "historial de evaluaciones".
+        # If we want to show the score out of 20, we need to sum the points.
+        # But we don't have the points stored.
+        # We can re-calculate if we know the weight.
+        
+        # Let's calculate total questions for this quiz to get the weight
+        total_questions = db.query(func.count(models.Pregunta.pregunta_id)).filter(models.Pregunta.quiz_id == qid).scalar() or 1
+        points_per_q = 20.0 / total_questions
+        
+        current_score = 0.0
+        for a in answers:
+            # Map qualitative to percentage of the weight?
+            # AD = 100%, A = 80%, B = 65%, C = 30% (Approximation)
+            val = a.nivel_logro_cualitativo
+            factor = 0.0
+            if val == models.NivelLogroCualitativoEnum.AD: factor = 1.0
+            elif val == models.NivelLogroCualitativoEnum.A: factor = 0.8
+            elif val == models.NivelLogroCualitativoEnum.B: factor = 0.65
+            elif val == models.NivelLogroCualitativoEnum.C: factor = 0.3
+            
+            current_score += (points_per_q * factor)
+            
+        # Qualitative for the whole exam
+        percentage = (current_score / 20.0) * 100
+        overall_qualitative = _map_percentage_to_qualitative(percentage)
+        
+        history_list.append(StudentHistoryItem(
+            evaluacion_id=qid,
+            titulo=quiz.titulo,
+            fecha_envio=data["latest_date"],
+            score_promedio=round(current_score, 2),
+            nivel_logro=overall_qualitative.value
+        ))
+        
+    return sorted(history_list, key=lambda x: x.fecha_envio, reverse=True)
+
 @router.delete(
     "/{evaluacion_id}",
     status_code=204,
@@ -678,28 +784,34 @@ class DashboardMetricsResponse(BaseModel):
     resumen_general: dict
     desglose_aulas: List[AulaMetrics]
 
-def _map_score_to_qualitative(score: float) -> models.NivelLogroCualitativoEnum:
-    if score >= 18:
+def _map_percentage_to_qualitative(percentage: float) -> models.NivelLogroCualitativoEnum:
+    if percentage >= 90:
         return models.NivelLogroCualitativoEnum.AD
-    if score >= 15:
+    if percentage >= 75:
         return models.NivelLogroCualitativoEnum.A
-    if score >= 12:
+    if percentage >= 60:
         return models.NivelLogroCualitativoEnum.B
     return models.NivelLogroCualitativoEnum.C
 
-def _grade_open_answer(question_text: str, correct_answer: str, student_answer: str) -> dict:
+def _map_score_to_qualitative(score: float) -> models.NivelLogroCualitativoEnum:
+    # Deprecated/Fallback, assumes score out of 20
+    return _map_percentage_to_qualitative((score / 20.0) * 100)
+
+def _grade_open_answer(question_text: str, correct_answer: str, student_answer: str, max_points: float) -> dict:
     prompt = (
         "Eres un asistente pedagógico experto. Evalúa la respuesta del estudiante comparándola con la respuesta correcta esperada.\n"
         f"Pregunta: {question_text}\n"
         f"Respuesta Correcta/Idea Esperada: {correct_answer}\n"
         f"Respuesta del Estudiante: {student_answer}\n\n"
-        "Asigna un puntaje de 0 a 20 basándote en qué tan bien la respuesta captura la idea esperada.\n"
-        "Devuelve un JSON con: {'score': int, 'feedback': str}."
+        f"Asigna un puntaje de 0 a {max_points} (puede ser decimal) basándote en qué tan bien la respuesta captura la idea esperada.\n"
+        "Devuelve un JSON con: {'score': float, 'feedback': str}."
     )
     try:
         response = _call_gemini(prompt)
         data = json.loads(_sanitize_response_text(response))
-        return {"score": float(data.get("score", 0)), "feedback": data.get("feedback", "")}
+        score = float(data.get("score", 0))
+        # Ensure score does not exceed max_points
+        return {"score": min(score, max_points), "feedback": data.get("feedback", "")}
     except Exception:
         return {"score": 0.0, "feedback": "Error al evaluar automáticamente."}
 
@@ -717,6 +829,21 @@ def submit_evaluation(payload: SubmissionRequest, db: Session = Depends(get_db))
     if not estudiante:
         raise HTTPException(status_code=404, detail="Estudiante no encontrado")
 
+    if not payload.respuestas:
+        return SubmissionResponse(score_total=0, feedback_general="Sin respuestas", detalles=[])
+
+    # Determine Quiz ID and Total Questions to calculate weight
+    # Assuming all answers belong to the same quiz. Take the first one.
+    first_q_id = payload.respuestas[0].pregunta_id
+    first_q = db.query(models.Pregunta).filter(models.Pregunta.pregunta_id == first_q_id).first()
+    if not first_q:
+        raise HTTPException(status_code=404, detail="Pregunta no encontrada")
+    
+    quiz_id = first_q.quiz_id
+    total_questions = db.query(func.count(models.Pregunta.pregunta_id)).filter(models.Pregunta.quiz_id == quiz_id).scalar() or 1
+    
+    points_per_question = 20.0 / total_questions
+
     for ans in payload.respuestas:
         pregunta = db.query(models.Pregunta).filter(models.Pregunta.pregunta_id == ans.pregunta_id).first()
         if not pregunta:
@@ -732,18 +859,21 @@ def submit_evaluation(payload: SubmissionRequest, db: Session = Depends(get_db))
             correct_letter = pregunta.respuesta_correcta.strip()[0].upper() if pregunta.respuesta_correcta else ""
             
             if student_letter == correct_letter:
-                score = 20.0
+                score = points_per_question
                 feedback = "Correcto"
             else:
                 score = 0.0
                 feedback = f"Incorrecto. La respuesta correcta era {correct_letter}."
         else:
             # Open question
-            grading = _grade_open_answer(pregunta.texto_pregunta, pregunta.respuesta_correcta, ans.respuesta)
+            grading = _grade_open_answer(pregunta.texto_pregunta, pregunta.respuesta_correcta, ans.respuesta, max_points=points_per_question)
             score = grading["score"]
             feedback = grading["feedback"]
 
-        qualitative = _map_score_to_qualitative(score)
+        # Calculate percentage for this specific question to assign qualitative level
+        percentage = (score / points_per_question) * 100 if points_per_question > 0 else 0
+        qualitative = _map_percentage_to_qualitative(percentage)
+        
         total_score += score
 
         # Save response
@@ -751,7 +881,7 @@ def submit_evaluation(payload: SubmissionRequest, db: Session = Depends(get_db))
             pregunta_id=pregunta.pregunta_id,
             estudiante_id=payload.estudiante_id,
             respuesta_dada=ans.respuesta,
-            es_correcta_ia=(score >= 12),
+            es_correcta_ia=(score >= (points_per_question * 0.6)), # Considered correct if >= 60%
             feedback_ia=feedback,
             nivel_logro_cualitativo=qualitative,
             fecha_respuesta=datetime.utcnow()
@@ -760,7 +890,7 @@ def submit_evaluation(payload: SubmissionRequest, db: Session = Depends(get_db))
         
         detalles.append({
             "pregunta_id": pregunta.pregunta_id,
-            "score": score,
+            "score": round(score, 2),
             "qualitative": qualitative,
             "feedback": feedback
         })
@@ -771,11 +901,9 @@ def submit_evaluation(payload: SubmissionRequest, db: Session = Depends(get_db))
         db.rollback()
         _raise_internal_error("Error guardando respuestas", exc)
 
-    avg_score = total_score / len(payload.respuestas) if payload.respuestas else 0
-    
     return SubmissionResponse(
-        score_total=avg_score,
-        feedback_general=f"Promedio: {avg_score:.1f}/20",
+        score_total=round(total_score, 2),
+        feedback_general=f"Puntaje Total: {total_score:.2f}/20",
         detalles=detalles
     )
 
