@@ -131,43 +131,6 @@ def _friendly_db_error(exc: Exception) -> Optional[str]:
     return None
 
 
-@router.post("/maintenance/fix-text-columns", include_in_schema=True)
-def fix_text_columns(db: Session = Depends(get_db)):
-    """Ajusta columnas VARCHAR que se quedaron cortas (ej. feedback_ia, respuesta_dada)."""
-    schema = DEFAULT_DB_SCHEMA
-    results = {}
-
-    try:
-        # Expandir feedback_ia a TEXT
-        try:
-            with db.begin_nested():
-                db.execute(text(f"""
-                    ALTER TABLE {schema}.respuestaestudiante
-                    ALTER COLUMN feedback_ia TYPE TEXT;
-                """))
-            results["feedback_ia"] = "Converted to TEXT"
-        except Exception as e:
-            results["feedback_ia"] = f"Skipped: {e}"
-
-        # Expandir respuesta_dada a TEXT
-        try:
-            with db.begin_nested():
-                db.execute(text(f"""
-                    ALTER TABLE {schema}.respuestaestudiante
-                    ALTER COLUMN respuesta_dada TYPE TEXT;
-                """))
-            results["respuesta_dada"] = "Converted to TEXT"
-        except Exception as e:
-            results["respuesta_dada"] = f"Skipped: {e}"
-
-        db.commit()
-        return {"status": "ok", "details": results}
-
-    except Exception as exc:
-        db.rollback()
-        raise HTTPException(status_code=500, detail=f"Error fixing text columns: {exc}")
-
-
 
 def _question_from_dict(payload: dict) -> QuestionPayload:
     return QuestionPayload(
@@ -734,6 +697,8 @@ def generate_evaluation(payload: EvaluationRequest, db: Session = Depends(get_db
                 desempeno_evaluado=qp.desempeno,
             )
             db.add(pregunta)
+            db.flush()
+            qp.pregunta_id = pregunta.pregunta_id
 
         try:
             db.commit()
