@@ -939,6 +939,105 @@ def delete_submissions(
     
     return None
 
+class StudentAnswerDetail(BaseModel):
+    pregunta_id: int
+    enunciado: str
+    tipo_pregunta: str
+    respuesta_dada: str
+    respuesta_correcta: Optional[str]
+    es_correcta_ia: Optional[bool]
+    score: float # Approximate or calculated
+    feedback_ia: Optional[str]
+    nivel_logro: str
+
+class StudentSubmissionResponse(BaseModel):
+    evaluacion_id: int
+    titulo_evaluacion: str
+    fecha_envio: datetime
+    respuestas: List[StudentAnswerDetail]
+
+@router.get(
+    "/submissions/student/{estudiante_id}/details",
+    response_model=List[StudentSubmissionResponse],
+    summary="Obtener detalle de respuestas de estudiante",
+    description="Retorna el detalle de las respuestas de un estudiante, opcionalmente filtrado por evaluación."
+)
+def get_student_submission_details(
+    estudiante_id: int, 
+    evaluacion_id: Optional[int] = Query(None, description="Filtrar por ID de evaluación"),
+    db: Session = Depends(get_db)
+):
+    # Base query
+    query = (
+        db.query(models.RespuestaEstudiante, models.Pregunta, models.Quiz)
+        .join(models.Pregunta, models.Pregunta.pregunta_id == models.RespuestaEstudiante.pregunta_id)
+        .join(models.Quiz, models.Quiz.evaluacion_id == models.Pregunta.quiz_id)
+        .filter(models.RespuestaEstudiante.estudiante_id == estudiante_id)
+    )
+    
+    if evaluacion_id:
+        query = query.filter(models.Quiz.evaluacion_id == evaluacion_id)
+        
+    results = query.all()
+    
+    if not results:
+        return []
+        
+    # Group by Quiz
+    grouped = {}
+    for ans, preg, quiz in results:
+        qid = quiz.evaluacion_id
+        if qid not in grouped:
+            grouped[qid] = {
+                "quiz": quiz,
+                "answers": [],
+                "latest_date": ans.fecha_respuesta
+            }
+        grouped[qid]["answers"].append((ans, preg))
+        if ans.fecha_respuesta > grouped[qid]["latest_date"]:
+            grouped[qid]["latest_date"] = ans.fecha_respuesta
+            
+    response = []
+    for qid, data in grouped.items():
+        quiz = data["quiz"]
+        answers_list = []
+        
+        # Calculate weight for score approximation
+        total_questions = db.query(func.count(models.Pregunta.pregunta_id)).filter(models.Pregunta.quiz_id == qid).scalar() or 1
+        points_per_q = 20.0 / total_questions
+
+        for ans, preg in data["answers"]:
+            # Approximate score based on qualitative level
+            val = ans.nivel_logro_cualitativo
+            factor = 0.0
+            if val == models.NivelLogroCualitativoEnum.AD: factor = 1.0
+            elif val == models.NivelLogroCualitativoEnum.A: factor = 0.8
+            elif val == models.NivelLogroCualitativoEnum.B: factor = 0.65
+            elif val == models.NivelLogroCualitativoEnum.C: factor = 0.3
+            
+            score = points_per_q * factor
+            
+            answers_list.append(StudentAnswerDetail(
+                pregunta_id=preg.pregunta_id,
+                enunciado=preg.texto_pregunta,
+                tipo_pregunta=preg.tipo_pregunta.value if hasattr(preg.tipo_pregunta, "value") else str(preg.tipo_pregunta),
+                respuesta_dada=ans.respuesta_dada,
+                respuesta_correcta=preg.respuesta_correcta,
+                es_correcta_ia=ans.es_correcta_ia,
+                score=round(score, 2),
+                feedback_ia=ans.feedback_ia,
+                nivel_logro=ans.nivel_logro_cualitativo.value if hasattr(ans.nivel_logro_cualitativo, "value") else str(ans.nivel_logro_cualitativo)
+            ))
+            
+        response.append(StudentSubmissionResponse(
+            evaluacion_id=qid,
+            titulo_evaluacion=quiz.titulo,
+            fecha_envio=data["latest_date"],
+            respuestas=answers_list
+        ))
+        
+    return response
+
 def _calculate_classroom_metrics(db: Session, aula_id: int) -> dict:
     """Helper to calculate average score and participation for a specific classroom."""
     # Total students in aula
