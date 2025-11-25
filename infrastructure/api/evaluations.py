@@ -147,6 +147,20 @@ def fix_enums_endpoint(db: Session = Depends(get_db)):
             logger.warning(f"Enum nivellogrocualitativoenum creation skipped: {e}")
             results["nivellogrocualitativoenum"] = f"Skipped: {e}"
 
+        # 1.1 Fix column type mismatch (nivellogro -> nivellogrocualitativoenum)
+        try:
+            with db.begin_nested():
+                db.execute(text(f"""
+                    ALTER TABLE {schema}.respuestaestudiante 
+                    ALTER COLUMN nivel_logro_cualitativo 
+                    TYPE {schema}.nivellogrocualitativoenum 
+                    USING nivel_logro_cualitativo::text::{schema}.nivellogrocualitativoenum;
+                """))
+            results["fix_column_type"] = "Fixed/Cast applied"
+        except Exception as e:
+            logger.warning(f"Column cast skipped: {e}")
+            results["fix_column_type"] = f"Skipped: {e}"
+
         # 2. TipoPreguntaEnum
         try:
             with db.begin_nested():
