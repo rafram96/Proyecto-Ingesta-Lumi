@@ -896,6 +896,49 @@ def override_grade(respuesta_id: int, payload: GradeOverrideRequest, db: Session
     db.commit()
     return {"status": "updated", "new_level": new_level}
 
+@router.delete(
+    "/submissions/{evaluacion_id}",
+    status_code=204,
+    summary="Eliminar envíos de evaluación",
+    description="Elimina todos los envíos (respuestas) de estudiantes para una evaluación específica. Opcionalmente, filtra por estudiante."
+)
+def delete_submissions(
+    evaluacion_id: int, 
+    estudiante_id: Optional[int] = Query(None, description="ID del estudiante (opcional, si se omite elimina todos los envíos)"),
+    db: Session = Depends(get_db)
+):
+    # Verify quiz exists
+    quiz = db.query(models.Quiz).filter(models.Quiz.evaluacion_id == evaluacion_id).first()
+    if not quiz:
+        raise HTTPException(status_code=404, detail="Evaluación no encontrada")
+    
+    # Get all question IDs for this quiz
+    question_ids = [
+        q.pregunta_id 
+        for q in db.query(models.Pregunta.pregunta_id).filter(models.Pregunta.quiz_id == evaluacion_id).all()
+    ]
+    
+    if not question_ids:
+        return None
+    
+    try:
+        # Build query to delete responses
+        query = db.query(models.RespuestaEstudiante).filter(
+            models.RespuestaEstudiante.pregunta_id.in_(question_ids)
+        )
+        
+        # Filter by student if provided
+        if estudiante_id is not None:
+            query = query.filter(models.RespuestaEstudiante.estudiante_id == estudiante_id)
+        
+        query.delete(synchronize_session=False)
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        _raise_internal_error("Error eliminando envíos", exc)
+    
+    return None
+
 def _calculate_classroom_metrics(db: Session, aula_id: int) -> dict:
     """Helper to calculate average score and participation for a specific classroom."""
     # Total students in aula
