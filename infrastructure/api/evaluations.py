@@ -140,7 +140,8 @@ def fix_enums_endpoint(db: Session = Depends(get_db)):
         
         # 1. NivelLogroCualitativoEnum
         try:
-            db.execute(text(f"CREATE TYPE {schema}.nivellogrocualitativoenum AS ENUM ('AD', 'A', 'B', 'C');"))
+            with db.begin_nested():
+                db.execute(text(f"CREATE TYPE {schema}.nivellogrocualitativoenum AS ENUM ('AD', 'A', 'B', 'C');"))
             results["nivellogrocualitativoenum"] = "Created"
         except Exception as e:
             logger.warning(f"Enum nivellogrocualitativoenum creation skipped: {e}")
@@ -148,7 +149,8 @@ def fix_enums_endpoint(db: Session = Depends(get_db)):
 
         # 2. TipoPreguntaEnum
         try:
-            db.execute(text(f"CREATE TYPE {schema}.tipopreguntaenum AS ENUM ('multiple_opcion', 'abierta');"))
+            with db.begin_nested():
+                db.execute(text(f"CREATE TYPE {schema}.tipopreguntaenum AS ENUM ('multiple_opcion', 'abierta');"))
             results["tipopreguntaenum"] = "Created"
         except Exception as e:
             logger.warning(f"Enum tipopreguntaenum creation skipped: {e}")
@@ -156,7 +158,8 @@ def fix_enums_endpoint(db: Session = Depends(get_db)):
 
         # 3. NivelComprensionEnum
         try:
-            db.execute(text(f"CREATE TYPE {schema}.nivelcomprensionenum AS ENUM ('Literal', 'Inferencial', 'Critico');"))
+            with db.begin_nested():
+                db.execute(text(f"CREATE TYPE {schema}.nivelcomprensionenum AS ENUM ('Literal', 'Inferencial', 'Critico');"))
             results["nivelcomprensionenum"] = "Created"
         except Exception as e:
             logger.warning(f"Enum nivelcomprensionenum creation skipped: {e}")
