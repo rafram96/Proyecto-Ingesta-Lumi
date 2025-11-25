@@ -361,6 +361,90 @@ def get_evaluation_by_id(evaluacion_id: int, db: Session = Depends(get_db)):
         preguntas=mapped_questions,
     )
 
+
+class SubmissionSummary(BaseModel):
+    estudiante_id: int
+    nombre_estudiante: str
+    fecha_envio: datetime
+    score_promedio: float
+    nivel_logro: str  # AD, A, B, C based on average
+
+
+@router.get(
+    "/{evaluacion_id}/submissions",
+    response_model=List[SubmissionSummary],
+    summary="Listar envíos de una evaluación",
+    description="Retorna la lista de estudiantes que han respondido la evaluación con su puntaje promedio."
+)
+def list_evaluation_submissions(evaluacion_id: int, db: Session = Depends(get_db)):
+    # Verify quiz exists
+    quiz = db.query(models.Quiz).filter(models.Quiz.evaluacion_id == evaluacion_id).first()
+    if not quiz:
+        raise HTTPException(status_code=404, detail="Evaluación no encontrada")
+
+    # Get all questions for this quiz
+    question_ids = [
+        q.pregunta_id 
+        for q in db.query(models.Pregunta.pregunta_id).filter(models.Pregunta.quiz_id == evaluacion_id).all()
+    ]
+    
+    if not question_ids:
+        return []
+
+    # Get all answers for these questions
+    answers = (
+        db.query(models.RespuestaEstudiante)
+        .filter(models.RespuestaEstudiante.pregunta_id.in_(question_ids))
+        .join(models.Estudiante)
+        .join(models.Usuario)
+        .all()
+    )
+
+    # Group by student
+    submissions_map = {}
+    for ans in answers:
+        sid = ans.estudiante_id
+        if sid not in submissions_map:
+            submissions_map[sid] = {
+                "estudiante": ans.estudiante,
+                "answers": [],
+                "latest_date": ans.fecha_respuesta
+            }
+        submissions_map[sid]["answers"].append(ans)
+        if ans.fecha_respuesta > submissions_map[sid]["latest_date"]:
+             submissions_map[sid]["latest_date"] = ans.fecha_respuesta
+
+    results = []
+    for sid, data in submissions_map.items():
+        student_answers = data["answers"]
+        total_score = 0.0
+        count = 0
+        
+        for a in student_answers:
+            # Map qualitative back to numeric for average
+            val = a.nivel_logro_cualitativo
+            score = 0
+            if val == models.NivelLogroCualitativoEnum.AD: score = 20
+            elif val == models.NivelLogroCualitativoEnum.A: score = 16
+            elif val == models.NivelLogroCualitativoEnum.B: score = 13
+            elif val == models.NivelLogroCualitativoEnum.C: score = 5
+            
+            total_score += score
+            count += 1
+            
+        avg = total_score / count if count > 0 else 0
+        qualitative = _map_score_to_qualitative(avg)
+        
+        results.append(SubmissionSummary(
+            estudiante_id=sid,
+            nombre_estudiante=data["estudiante"].usuario.nombre_completo,
+            fecha_envio=data["latest_date"],
+            score_promedio=round(avg, 1),
+            nivel_logro=qualitative.value
+        ))
+        
+    return results
+
 @router.delete(
     "/{evaluacion_id}",
     status_code=204,
