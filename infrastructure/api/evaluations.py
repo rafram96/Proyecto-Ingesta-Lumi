@@ -131,7 +131,7 @@ def _friendly_db_error(exc: Exception) -> Optional[str]:
     return None
 
 
-@router.post("/maintenance/fix-enums", include_in_schema=False)
+@router.post("/maintenance/fix-enums", include_in_schema=True)
 def fix_enums_endpoint(db: Session = Depends(get_db)):
     """Endpoint de mantenimiento para crear tipos ENUM faltantes."""
     schema = DEFAULT_DB_SCHEMA
