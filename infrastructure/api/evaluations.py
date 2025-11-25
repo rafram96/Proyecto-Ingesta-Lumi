@@ -136,26 +136,34 @@ def fix_enums_endpoint(db: Session = Depends(get_db)):
     """Endpoint de mantenimiento para crear tipos ENUM faltantes."""
     schema = DEFAULT_DB_SCHEMA
     try:
+        results = {}
+        
         # 1. NivelLogroCualitativoEnum
         try:
             db.execute(text(f"CREATE TYPE {schema}.nivellogrocualitativoenum AS ENUM ('AD', 'A', 'B', 'C');"))
+            results["nivellogrocualitativoenum"] = "Created"
         except Exception as e:
             logger.warning(f"Enum nivellogrocualitativoenum creation skipped: {e}")
+            results["nivellogrocualitativoenum"] = f"Skipped: {e}"
 
         # 2. TipoPreguntaEnum
         try:
             db.execute(text(f"CREATE TYPE {schema}.tipopreguntaenum AS ENUM ('multiple_opcion', 'abierta');"))
+            results["tipopreguntaenum"] = "Created"
         except Exception as e:
             logger.warning(f"Enum tipopreguntaenum creation skipped: {e}")
+            results["tipopreguntaenum"] = f"Skipped: {e}"
 
         # 3. NivelComprensionEnum
         try:
             db.execute(text(f"CREATE TYPE {schema}.nivelcomprensionenum AS ENUM ('Literal', 'Inferencial', 'Critico');"))
+            results["nivelcomprensionenum"] = "Created"
         except Exception as e:
             logger.warning(f"Enum nivelcomprensionenum creation skipped: {e}")
+            results["nivelcomprensionenum"] = f"Skipped: {e}"
 
         db.commit()
-        return {"status": "ok", "message": "Enums verificados/creados"}
+        return {"status": "ok", "details": results}
     except Exception as exc:
         db.rollback()
         raise HTTPException(status_code=500, detail=f"Error fixing enums: {exc}")
