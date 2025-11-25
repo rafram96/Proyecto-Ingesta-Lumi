@@ -131,59 +131,42 @@ def _friendly_db_error(exc: Exception) -> Optional[str]:
     return None
 
 
-@router.post("/maintenance/fix-enums", include_in_schema=True)
-def fix_enums_endpoint(db: Session = Depends(get_db)):
-    """Endpoint de mantenimiento para crear tipos ENUM faltantes."""
+@router.post("/maintenance/fix-text-columns", include_in_schema=True)
+def fix_text_columns(db: Session = Depends(get_db)):
+    """Ajusta columnas VARCHAR que se quedaron cortas (ej. feedback_ia, respuesta_dada)."""
     schema = DEFAULT_DB_SCHEMA
-    try:
-        results = {}
-        
-        # 1. NivelLogroCualitativoEnum
-        try:
-            with db.begin_nested():
-                db.execute(text(f"CREATE TYPE {schema}.nivellogrocualitativoenum AS ENUM ('AD', 'A', 'B', 'C');"))
-            results["nivellogrocualitativoenum"] = "Created"
-        except Exception as e:
-            logger.warning(f"Enum nivellogrocualitativoenum creation skipped: {e}")
-            results["nivellogrocualitativoenum"] = f"Skipped: {e}"
+    results = {}
 
-        # 1.1 Fix column type mismatch (nivellogro -> nivellogrocualitativoenum)
+    try:
+        # Expandir feedback_ia a TEXT
         try:
             with db.begin_nested():
                 db.execute(text(f"""
-                    ALTER TABLE {schema}.respuestaestudiante 
-                    ALTER COLUMN nivel_logro_cualitativo 
-                    TYPE {schema}.nivellogrocualitativoenum 
-                    USING nivel_logro_cualitativo::text::{schema}.nivellogrocualitativoenum;
+                    ALTER TABLE {schema}.respuestaestudiante
+                    ALTER COLUMN feedback_ia TYPE TEXT;
                 """))
-            results["fix_column_type"] = "Fixed/Cast applied"
+            results["feedback_ia"] = "Converted to TEXT"
         except Exception as e:
-            logger.warning(f"Column cast skipped: {e}")
-            results["fix_column_type"] = f"Skipped: {e}"
+            results["feedback_ia"] = f"Skipped: {e}"
 
-        # 2. TipoPreguntaEnum
+        # Expandir respuesta_dada a TEXT
         try:
             with db.begin_nested():
-                db.execute(text(f"CREATE TYPE {schema}.tipopreguntaenum AS ENUM ('multiple_opcion', 'abierta');"))
-            results["tipopreguntaenum"] = "Created"
+                db.execute(text(f"""
+                    ALTER TABLE {schema}.respuestaestudiante
+                    ALTER COLUMN respuesta_dada TYPE TEXT;
+                """))
+            results["respuesta_dada"] = "Converted to TEXT"
         except Exception as e:
-            logger.warning(f"Enum tipopreguntaenum creation skipped: {e}")
-            results["tipopreguntaenum"] = f"Skipped: {e}"
-
-        # 3. NivelComprensionEnum
-        try:
-            with db.begin_nested():
-                db.execute(text(f"CREATE TYPE {schema}.nivelcomprensionenum AS ENUM ('Literal', 'Inferencial', 'Critico');"))
-            results["nivelcomprensionenum"] = "Created"
-        except Exception as e:
-            logger.warning(f"Enum nivelcomprensionenum creation skipped: {e}")
-            results["nivelcomprensionenum"] = f"Skipped: {e}"
+            results["respuesta_dada"] = f"Skipped: {e}"
 
         db.commit()
         return {"status": "ok", "details": results}
+
     except Exception as exc:
         db.rollback()
-        raise HTTPException(status_code=500, detail=f"Error fixing enums: {exc}")
+        raise HTTPException(status_code=500, detail=f"Error fixing text columns: {exc}")
+
 
 
 def _question_from_dict(payload: dict) -> QuestionPayload:
