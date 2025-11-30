@@ -13,8 +13,8 @@ class Settings(BaseSettings):
     CELERY_BROKER_URL: Optional[str] = None
     CELERY_RESULT_BACKEND: Optional[str] = None
 
-    # Gemini (Google Generative AI) API key (opcional; la app la comprobará)
-    GEMINI_API_KEY: Optional[str] = None
+    # Gemini (Google Generative AI) API key (requerida)
+    GEMINI_API_KEY: str
 
 
     class Config:
