@@ -128,6 +128,9 @@ deploy:
     - docker exec $API_CONTAINER_NAME env | grep GEMINI || echo "❌ GEMINI_API_KEY no llegó al contenedor"
     - docker exec $API_CONTAINER_NAME env | grep RAG_LLM_MODEL || echo "❌ RAG_LLM_MODEL no llegó al contenedor"
     
+    - echo "=== [DEBUG] API Key en uso (primeros 8 chars) ==="
+    - docker exec $API_CONTAINER_NAME sh -c 'echo "GEMINI_API_KEY: ${GEMINI_API_KEY:0:8}..."' || echo "❌ No se pudo leer GEMINI_API_KEY"
+
     - echo "✅ Despliegue completado"
     - docker ps
   only:
